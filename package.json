@@ -1,0 +1,16 @@
+{
+  "name": "collector-shop-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API Node.js de Collector.shop avec PostgreSQL",
+  "scripts": {
+    "start": "node src/server.js",
+    "check": "node --check src/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

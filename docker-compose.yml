@@ -1,0 +1,45 @@
+services:
+  api:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      CORS_ORIGIN: http://localhost:4173
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: collector
+      DB_PASSWORD: collector
+      DB_NAME: collector_shop
+    depends_on:
+      - db
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: collector
+      POSTGRES_PASSWORD: collector
+      POSTGRES_DB: collector_shop
+    ports:
+      - "5432:5432"
+    volumes:
+      - collector_api_db:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+
+  # Serveur d'authentification (developpement uniquement : start-dev, HTTP, base interne).
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    ports:
+      # 127.0.0.1 : accessible seulement depuis cette machine.
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+      - ./keycloak/collector-shop-realm.json:/opt/keycloak/data/import/collector-shop-realm.json:ro
+
+volumes:
+  collector_api_db:
+  keycloak_data:
