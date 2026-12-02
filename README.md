@@ -2,15 +2,13 @@
 
 API Node.js + PostgreSQL de Collector.shop. Le front (pages HTML/CSS/JS) est dans un depot separe.
 
-Source d'origine : https://github.com/BlueBerryBB9/collector.shop
-
 ## Routes
 
-| Methode | Route                | Description              |
-|---------|----------------------|--------------------------|
-| GET     | `/api/health`        | Etat de l'API            |
-| GET     | `/api/products`      | Liste des produits       |
-| GET     | `/api/products/:id`  | Detail d'un produit      |
+| Methode | Route               | Description         |
+| ------- | ------------------- | ------------------- |
+| GET     | `/api/health`       | Etat de l'API       |
+| GET     | `/api/products`     | Liste des produits  |
+| GET     | `/api/products/:id` | Detail d'un produit |
 
 ## Configuration
 
