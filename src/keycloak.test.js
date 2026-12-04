@@ -1,0 +1,88 @@
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const http = require("node:http");
+const { after, before, test } = require("node:test");
+
+const server = http.createServer((request, response) => {
+  response.writeHead(200, { "Content-Type": "application/json" });
+  response.end(JSON.stringify({ keys: [publicJwk] }));
+});
+const keyPair = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const publicJwk = {
+  ...keyPair.publicKey.export({ format: "jwk" }),
+  kid: "test-key",
+  alg: "RS256",
+  use: "sig",
+};
+let authenticate;
+let AuthenticationError;
+let issuer;
+
+before(async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  issuer = "http://identity.test/realms/test";
+  process.env.KEYCLOAK_JWKS_URL = `http://127.0.0.1:${port}/jwks`;
+  process.env.KEYCLOAK_ISSUER = issuer;
+  process.env.KEYCLOAK_AUDIENCE = "collector-api";
+  ({ authenticate, AuthenticationError } = require("./keycloak"));
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+function createToken(claimOverrides = {}, signingKey = keyPair.privateKey) {
+  const header = Buffer.from(
+    JSON.stringify({ alg: "RS256", kid: "test-key" }),
+  ).toString("base64url");
+  const claims = Buffer.from(
+    JSON.stringify({
+      iss: issuer,
+      aud: "collector-api",
+      sub: "test-user",
+      exp: Math.floor(Date.now() / 1000) + 60,
+      ...claimOverrides,
+    }),
+  ).toString("base64url");
+  const content = `${header}.${claims}`;
+  const signature = crypto
+    .sign("RSA-SHA256", Buffer.from(content), signingKey)
+    .toString("base64url");
+  return `${content}.${signature}`;
+}
+
+function requestWithToken(token) {
+  return { headers: { authorization: `Bearer ${token}` } };
+}
+
+test("accepts a valid Keycloak bearer token and returns its subject", async () => {
+  assert.equal(await authenticate(requestWithToken(createToken())), "test-user");
+});
+
+test("rejects a token with an invalid signature", async () => {
+  const token = createToken();
+  const invalidSignature = token.endsWith("a") ? "b" : "a";
+  await assert.rejects(
+    authenticate(requestWithToken(`${token.slice(0, -1)}${invalidSignature}`)),
+    AuthenticationError,
+  );
+});
+
+test("rejects a token with the wrong issuer or audience", async () => {
+  await assert.rejects(
+    authenticate(requestWithToken(createToken({ iss: "http://other.test" }))),
+    AuthenticationError,
+  );
+  await assert.rejects(
+    authenticate(requestWithToken(createToken({ aud: "other-api" }))),
+    AuthenticationError,
+  );
+});
+
+test("rejects a missing bearer token", async () => {
+  await assert.rejects(
+    authenticate({ headers: {} }),
+    AuthenticationError,
+  );
+});

@@ -1,45 +1,124 @@
 services:
-  api:
+  gateway:
     build: .
+    command: ["node", "src/api-gateway.js"]
     ports:
       - "3000:3000"
     environment:
       PORT: 3000
-      CORS_ORIGIN: http://localhost:4173
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_USER: collector
-      DB_PASSWORD: collector
-      DB_NAME: collector_shop
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173,http://localhost:4173}
+      CATALOG_URL: http://catalog:3001
+      CART_URL: http://cart:3002
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/collector-shop/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:8180/realms/collector-shop
+      KEYCLOAK_AUDIENCE: collector-api
     depends_on:
-      - db
+      - catalog
+      - cart
+      - keycloak
 
-  db:
+  catalog:
+    build: .
+    command: ["node", "src/catalog-service.js"]
+    environment:
+      PORT: 3001
+      DB_HOST: catalog-db
+      DB_PORT: 5432
+      DB_USER: catalog
+      DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
+      DB_NAME: collector_catalog
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+
+  catalog-db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: collector
-      POSTGRES_PASSWORD: collector
-      POSTGRES_DB: collector_shop
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
+      POSTGRES_DB: collector_catalog
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
-      - collector_api_db:/var/lib/postgresql/data
-      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - catalog_db:/var/lib/postgresql/data
+      - ./database/catalog.sql:/docker-entrypoint-initdb.d/01-catalog.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog -d collector_catalog"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
-  # Serveur d'authentification (developpement uniquement : start-dev, HTTP, base interne).
+  cart:
+    build: .
+    command: ["node", "src/cart-service.js"]
+    environment:
+      PORT: 3002
+      DB_HOST: cart-db
+      DB_PORT: 5432
+      DB_USER: cart
+      DB_PASSWORD: ${CART_DB_PASSWORD:-cart}
+      DB_NAME: collector_cart
+      CATALOG_URL: http://catalog:3001
+    depends_on:
+      cart-db:
+        condition: service_healthy
+      catalog:
+        condition: service_started
+
+  cart-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cart
+      POSTGRES_PASSWORD: ${CART_DB_PASSWORD:-cart}
+      POSTGRES_DB: collector_cart
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - cart_db:/var/lib/postgresql/data
+      - ./database/cart.sql:/docker-entrypoint-initdb.d/01-cart.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cart -d collector_cart"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     command: start-dev --import-realm
     environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: keycloak-db
+      KC_DB_URL_DATABASE: collector_identity
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:8180
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
     ports:
-      # 127.0.0.1 : accessible seulement depuis cette machine.
       - "127.0.0.1:8180:8080"
     volumes:
-      - keycloak_data:/opt/keycloak/data
       - ./keycloak/collector-shop-realm.json:/opt/keycloak/data/import/collector-shop-realm.json:ro
 
+  keycloak-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      POSTGRES_DB: collector_identity
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - keycloak_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d collector_identity"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
-  collector_api_db:
-  keycloak_data:
+  catalog_db:
+  cart_db:
+  keycloak_db:

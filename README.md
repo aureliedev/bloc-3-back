@@ -1,64 +1,64 @@
-# Collector.shop - API (back)
+# Collector.shop - Backend
 
-API Node.js + PostgreSQL de Collector.shop. Le front (pages HTML/CSS/JS) est dans un depot separe.
+Backend Node.js compose d'une passerelle API, d'un service catalogue et d'un service panier. Le front React est dans `bloc-3-front`.
 
-## Routes
+## Architecture
 
-| Methode | Route               | Description         |
-| ------- | ------------------- | ------------------- |
-| GET     | `/api/health`       | Etat de l'API       |
-| GET     | `/api/products`     | Liste des produits  |
-| GET     | `/api/products/:id` | Detail d'un produit |
+- `api-gateway.js` expose `http://localhost:3000`, gere CORS et valide les jetons Keycloak pour le panier.
+- `catalog-service.js` fournit la liste et le detail des items. Ses donnees sont dans sa propre base PostgreSQL.
+- `cart-service.js` gere les paniers par identifiant Keycloak (`sub`). Il utilise une base PostgreSQL distincte et conserve un instantane des items.
+- Keycloak est le seul service d'identite. Il n'y a pas de table utilisateur ni de route locale d'inscription.
 
-## Configuration
+Les services catalogue et panier ne sont pas exposes directement sur la machine hote. Le navigateur appelle la passerelle, qui route les requetes vers le service concerne.
 
-Copier `.env.example` en `.env` et adapter les valeurs. Variables lues par le serveur :
+## Routes API (via la passerelle)
 
-- `PORT` (defaut `3000`)
-- `CORS_ORIGIN` : origine(s) du front autorisee(s), separees par des virgules (defaut `http://localhost:4173`, `*` pour tout autoriser)
-- `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`
+| Methode | Route | Description |
+| ------- | ----- | ----------- |
+| GET | `/api/health` | Etat de la passerelle |
+| GET | `/api/items` | Liste publique des items |
+| GET | `/api/items/:id` | Detail public d'un item |
+| GET | `/api/cart` | Lignes du panier (jeton Keycloak requis) |
+| POST | `/api/cart` | Ajoute `{ "itemId": 1 }` (jeton requis) |
+| DELETE | `/api/cart/:lineId` | Supprime une ligne du panier (jeton requis) |
+| DELETE | `/api/cart` | Vide le panier (jeton requis) |
 
-## Demarrage local
+## Demarrage
 
-```bash
-npm install
-npm run check
-npm start
-```
-
-L'API ecoute sur `http://localhost:3000`. Une base PostgreSQL doit etre disponible.
-
-## Avec Docker (API + PostgreSQL)
+Copier `.env.example` vers `.env`, puis lancer les services et leurs trois bases isolees :
 
 ```bash
 docker compose up --build
 ```
 
-Le script `database/init.sql` cree les tables `products` et `users`, puis ajoute les produits de demonstration. Le compte de demonstration est `demo@collector.shop` avec le mot de passe `demo`.
+Le front utilise `VITE_API_URL=http://localhost:3000` et Keycloak `http://localhost:8180`. Le catalogue, le panier et Keycloak ont chacun leur base PostgreSQL et leur volume, disponibles localement sur les ports `5433`, `5434` et `5435`. Les schemas applicatifs (`database/catalog.sql`, `database/cart.sql`) restent propres a chaque service.
+
+Verification syntaxique :
+
+```bash
+npm run check
+npm test
+```
+
+Pour lancer un processus Node individuellement hors Docker, utiliser `npm run start:gateway`, `npm run start:catalog` ou `npm run start:cart` et renseigner les variables de connexion correspondantes.
 
 ## Keycloak (authentification)
 
-Keycloak gere la connexion et l'inscription du front. Il se lance seul, sans l'API ni PostgreSQL :
+Keycloak gere la connexion et l'inscription ; le backend ne stocke pas de comptes. La passerelle verifie la signature du jeton, son emetteur, son audience et son expiration avant de transmettre l'identifiant `sub` au service panier.
 
-```bash
-docker compose up -d keycloak       # demarrer (30 s environ)
-docker compose logs -f keycloak     # suivre le demarrage
-docker compose stop keycloak        # arreter
-```
-
-- Console d'administration : http://localhost:8180 (`admin` / `admin` par defaut ; pour changer, definir `KEYCLOAK_ADMIN` et `KEYCLOAK_ADMIN_PASSWORD` dans `.env` avant le premier demarrage)
-- Realm `collector-shop`, client `collector-front`, role `membre` donne a chaque inscrit
-- Comptes inscrits : console > realm `collector-shop` > Users
+- Console d'administration : http://localhost:8180 (`admin` / `admin` par defaut ; pour changer, definir `KEYCLOAK_ADMIN` et `KEYCLOAK_ADMIN_PASSWORD` dans `.env`)
+- Realm `collector-shop`, client `collector-front`, audience API `collector-api`, role `membre`
+- Comptes : console > realm `collector-shop` > Users
 
 Le realm est importe depuis `keycloak/collector-shop-realm.json` au premier demarrage seulement. Pour appliquer une modification de ce fichier, il faut repartir de zero, **ce qui supprime tous les comptes** :
 
 ```bash
-docker compose rm -sf keycloak
-docker volume rm bloc-3-back_keycloak_data
+docker compose stop keycloak keycloak-db
+docker volume rm bloc-3-back_keycloak_db
 docker compose up -d keycloak
 ```
 
-Cette configuration (`start-dev`, HTTP, base interne) est reservee au developpement. L'API ne verifie pas encore les jetons Keycloak.
+Cette configuration (`start-dev`, HTTP, mots de passe de demonstration) est reservee au developpement.
 
 ## Analyse locale SonarQube
 
