@@ -3,5 +3,5 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src ./src
-EXPOSE 3000
-CMD ["node", "src/server.js"]
+EXPOSE 3000 3001 3002
+CMD ["node", "src/api-gateway.js"]

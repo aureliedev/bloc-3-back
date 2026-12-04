@@ -4,8 +4,12 @@
   "private": true,
   "description": "API Node.js de Collector.shop avec PostgreSQL",
   "scripts": {
-    "start": "node src/server.js",
-    "check": "node --check src/server.js"
+    "start": "node src/api-gateway.js",
+    "start:gateway": "node src/api-gateway.js",
+    "start:catalog": "node src/catalog-service.js",
+    "start:cart": "node src/cart-service.js",
+    "check": "node --check src/api-gateway.js && node --check src/catalog-service.js && node --check src/cart-service.js && node --check src/keycloak.js && node --check src/keycloak.test.js",
+    "test": "node --test src/keycloak.test.js"
   },
   "engines": {
     "node": ">=20"
