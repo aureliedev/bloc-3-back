@@ -68,7 +68,7 @@ jobs:
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
-          args: -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }} -Dsonar.qualitygate.wait=true
+          args: -Dsonar.organization="${{ vars.SONAR_ORGANIZATION }}" -Dsonar.qualitygate.wait=true
 
       - name: Explain skipped analysis
         if: steps.sonar-config.outputs.enabled != 'true'
