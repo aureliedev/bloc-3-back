@@ -23,6 +23,13 @@ Les services catalogue et panier ne sont pas exposes directement sur la machine 
 | DELETE | `/api/cart/:lineId` | Supprime une ligne du panier (jeton requis) |
 | DELETE | `/api/cart` | Vide le panier (jeton requis) |
 
+## Swagger / OpenAPI
+
+- Interface Swagger UI : http://localhost:3000/api/docs
+- Specification OpenAPI : http://localhost:3000/api/openapi.json
+
+Les operations du panier necessitent un jeton d'acces Keycloak. Dans Swagger UI, cliquer sur **Authorize** et fournir le jeton.
+
 ## Demarrage
 
 Copier `.env.example` vers `.env`, puis lancer les services et leurs trois bases isolees :
