@@ -109,5 +109,5 @@ Remove-Item Env:SONAR_TOKEN, Env:SONAR_HOST_URL
 ## CI
 
 - `.github/workflows/ci.yml` : installation reproductible, verification syntaxique, tests et build de l'image Docker a chaque push et pull request.
-- Pour l'analyse SonarQube Cloud dans GitHub Actions, configurez les variables de depot `SONAR_HOST_URL` (`https://sonarcloud.io`) et `SONAR_ORGANIZATION` (cle de votre organisation), ainsi que le secret `SONAR_TOKEN` (token SonarQube Cloud). Le projet doit exister sur SonarQube Cloud avec la cle `collector-shop-api` definie dans `sonar-project.properties`. Le workflow attend le resultat de la quality gate.
+- Pour l'analyse SonarQube Cloud dans GitHub Actions, configurez les variables de depot `SONAR_HOST_URL` (`https://sonarcloud.io`) et `SONAR_ORGANIZATION` (cle de l'organisation, pas son nom affiche; utilisez la cle/slug figurant dans l'URL de l'organisation), ainsi que le secret `SONAR_TOKEN` (token SonarQube Cloud). La cle d'organisation ne doit pas contenir d'espaces. Le projet doit exister sur SonarQube Cloud avec la cle `collector-shop-api` definie dans `sonar-project.properties`. Le workflow attend le resultat de la quality gate.
 - L'analyse locale utilise SonarScanner CLI installe sur votre machine et votre instance `http://localhost:9000`, avec un token local distinct. Les runners GitHub ne peuvent pas acceder a ce serveur local.
