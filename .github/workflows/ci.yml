@@ -44,11 +44,10 @@ jobs:
       - name: Check SonarQube configuration
         id: sonar-config
         env:
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
         run: |
-          if [ -n "$SONAR_HOST_URL" ] && [ -n "$SONAR_TOKEN" ] && [ -n "$SONAR_ORGANIZATION" ]; then
+          if [ -n "$SONAR_TOKEN" ] && [ -n "$SONAR_ORGANIZATION" ]; then
             if [[ "$SONAR_ORGANIZATION" =~ [[:space:]] ]]; then
               echo "::error::SONAR_ORGANIZATION must be the SonarQube Cloud organization key, not its display name."
               exit 1
@@ -58,22 +57,29 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Set up Java
+      - name: Set up Node.js for SonarScanner
         if: steps.sonar-config.outputs.enabled == 'true'
-        uses: actions/setup-java@v5
+        uses: actions/setup-node@v5
         with:
-          distribution: temurin
-          java-version: 17
+          node-version: 24
 
-      - name: Analyze with SonarQube
+      - name: Install dependencies
         if: steps.sonar-config.outputs.enabled == 'true'
-        uses: SonarSource/sonarqube-scan-action@v5
+        run: npm ci
+
+      - name: Analyze with SonarScanner for NPM
+        if: steps.sonar-config.outputs.enabled == 'true'
         env:
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }} -Dsonar.qualitygate.wait=true
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+        run: |
+          export SONAR_SCANNER_JSON_PARAMS="$(node -e 'process.stdout.write(JSON.stringify({
+            "sonar.organization": process.env.SONAR_ORGANIZATION,
+            "sonar.token": process.env.SONAR_TOKEN,
+            "sonar.qualitygate.wait": "true"
+          }))')"
+          npm run sonar
 
       - name: Explain skipped analysis
         if: steps.sonar-config.outputs.enabled != 'true'
-        run: echo "SonarQube Cloud analysis skipped; configure SONAR_HOST_URL and SONAR_ORGANIZATION repository variables and the SONAR_TOKEN secret."
+        run: echo "SonarQube Cloud analysis skipped; configure the SONAR_ORGANIZATION repository variable and SONAR_TOKEN secret."

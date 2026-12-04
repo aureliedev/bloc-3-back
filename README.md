@@ -109,5 +109,22 @@ Remove-Item Env:SONAR_TOKEN, Env:SONAR_HOST_URL
 ## CI
 
 - `.github/workflows/ci.yml` : installation reproductible, verification syntaxique, tests et build de l'image Docker a chaque push et pull request.
-- Pour l'analyse SonarQube Cloud dans GitHub Actions, configurez les variables de depot `SONAR_HOST_URL` (`https://sonarcloud.io`) et `SONAR_ORGANIZATION` (cle de l'organisation, pas son nom affiche; utilisez la cle/slug figurant dans l'URL de l'organisation), ainsi que le secret `SONAR_TOKEN` (token SonarQube Cloud). La cle d'organisation ne doit pas contenir d'espaces. Le projet doit exister sur SonarQube Cloud avec la cle `aureliedev_bloc-3-back` definie dans `sonar-project.properties`. Le workflow attend le resultat de la quality gate.
+- Pour l'analyse SonarQube Cloud dans GitHub Actions, configurez la variable de depot `SONAR_ORGANIZATION` (cle de l'organisation, pas son nom affiche; utilisez la cle/slug figurant dans l'URL de l'organisation) et le secret `SONAR_TOKEN` (token SonarQube Cloud). La cle d'organisation ne doit pas contenir d'espaces. Le projet doit exister sur SonarQube Cloud avec la cle `aureliedev_bloc-3-back` definie dans `sonar-project.properties`. Le workflow lance `npm run sonar` et attend le resultat de la quality gate.
+- Pour utiliser cette analyse CI, desactivez **Automatic Analysis** dans le projet SonarQube Cloud (`Administration` > `Analysis Method`) afin qu'elle ne soit pas lancee en parallele de l'analyse CI.
+- Pour lancer l'analyse Cloud depuis PowerShell, utilisez un token SonarQube Cloud et configurez les variables ainsi :
+
+```powershell
+$env:SONAR_HOST_URL = "https://sonarcloud.io"
+$secureToken = Read-Host "SonarQube Cloud token" -AsSecureString
+$env:SONAR_TOKEN = [System.Net.NetworkCredential]::new("", $secureToken).Password
+$sonarParams = @{
+    "sonar.organization" = "aureliedev"
+    "sonar.token" = $env:SONAR_TOKEN
+    "sonar.qualitygate.wait" = "true"
+} | ConvertTo-Json -Compress
+$env:SONAR_SCANNER_JSON_PARAMS = $sonarParams
+npm run sonar
+Remove-Item Env:SONAR_HOST_URL, Env:SONAR_TOKEN, Env:SONAR_SCANNER_JSON_PARAMS
+```
+
 - L'analyse locale utilise SonarScanner CLI installe sur votre machine et votre instance `http://localhost:9000`, avec un token local distinct. Les runners GitHub ne peuvent pas acceder a ce serveur local.

@@ -9,7 +9,8 @@
     "start:catalog": "node src/catalog-service.js",
     "start:cart": "node src/cart-service.js",
     "check": "node --check src/api-gateway.js && node --check src/catalog-service.js && node --check src/cart-service.js && node --check src/keycloak.js && node --check src/keycloak.test.js",
-    "test": "node --test src/keycloak.test.js"
+    "test": "node --test src/keycloak.test.js",
+    "sonar": "npx --yes @sonar/scan@5.1.0"
   },
   "engines": {
     "node": ">=20"
