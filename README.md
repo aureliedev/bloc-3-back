@@ -62,17 +62,52 @@ Cette configuration (`start-dev`, HTTP, mots de passe de demonstration) est rese
 
 ## Analyse locale SonarQube
 
+### Option 1 : lancer SonarQube avec Docker
+
+Si vous n'avez pas deja d'instance SonarQube locale, vous pouvez en lancer une avec Docker Compose :
+
 ```bash
 docker compose -f docker-compose.sonarqube.yml up -d
 ```
 
-Ouvrir `http://localhost:9000`, se connecter avec `admin` / `admin`, changer le mot de passe puis creer un token utilisateur, et lancer l'analyse depuis ce dossier :
+Ouvrez `http://localhost:9000`, connectez-vous, changez le mot de passe initial, puis creez un token utilisateur. Cette option lance le serveur SonarQube dans Docker.
+
+### Option 2 : lancer le scanner dans Docker
+
+Cette option analyse le projet avec un scanner Docker et se connecte a une instance SonarQube disponible sur le port `9000` de votre machine (qu'elle soit installee directement sur Windows ou lancee avec Docker). Depuis le dossier du backend :
+
+Vous n'avez pas besoin d'installer SonarScanner CLI pour cette option : seul le scanner est execute dans Docker, votre instance SonarQube peut rester installee directement sur Windows.
 
 ```bash
-export SONAR_TOKEN="votre-token"
+read -s -p "Token SonarQube local: " SONAR_TOKEN; echo
+export SONAR_TOKEN
 docker run --rm -e SONAR_HOST_URL=http://host.docker.internal:9000 -e SONAR_TOKEN -v "$PWD:/usr/src" -w /usr/src sonarsource/sonar-scanner-cli:latest
+unset SONAR_TOKEN
+```
+
+Sous PowerShell :
+
+```powershell
+$secureToken = Read-Host "Token SonarQube local" -AsSecureString
+$env:SONAR_TOKEN = [System.Net.NetworkCredential]::new("", $secureToken).Password
+docker run --rm -e SONAR_HOST_URL=http://host.docker.internal:9000 -e SONAR_TOKEN -v "${PWD}:/usr/src" -w /usr/src sonarsource/sonar-scanner-cli:latest
+Remove-Item Env:SONAR_TOKEN
+```
+
+### Option 3 : lancer le scanner directement sous Windows
+
+Cette option necessite d'installer SonarScanner CLI pour Windows. Si vous ne l'avez pas, utilisez l'option 2. Avec le scanner installe et votre instance SonarQube locale demarree sur `http://localhost:9000`, saisissez le token a l'invite puis lancez l'analyse sans Docker :
+
+```powershell
+$secureToken = Read-Host "Token SonarQube local" -AsSecureString
+$env:SONAR_TOKEN = [System.Net.NetworkCredential]::new("", $secureToken).Password
+$env:SONAR_HOST_URL = "http://localhost:9000"
+sonar-scanner
+Remove-Item Env:SONAR_TOKEN, Env:SONAR_HOST_URL
 ```
 
 ## CI
 
-- `.github/workflows/ci.yml` : verification syntaxique + build de l'image Docker
+- `.github/workflows/ci.yml` : installation reproductible, verification syntaxique, tests et build de l'image Docker a chaque push et pull request.
+- Pour l'analyse SonarQube Cloud dans GitHub Actions, configurez les variables de depot `SONAR_HOST_URL` (`https://sonarcloud.io`) et `SONAR_ORGANIZATION` (cle de votre organisation), ainsi que le secret `SONAR_TOKEN` (token SonarQube Cloud). Le projet doit exister sur SonarQube Cloud avec la cle `collector-shop-api` definie dans `sonar-project.properties`. Le workflow attend le resultat de la quality gate.
+- L'analyse locale utilise SonarScanner CLI installe sur votre machine et votre instance `http://localhost:9000`, avec un token local distinct. Les runners GitHub ne peuvent pas acceder a ce serveur local.
