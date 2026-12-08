@@ -1,0 +1,85 @@
+name: Backend CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check JavaScript syntax
+        run: npm run check
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build Docker image
+        run: docker build --tag collector-shop-api:${{ github.sha }} .
+
+  sonarqube:
+    name: SonarQube analysis
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Check SonarQube configuration
+        id: sonar-config
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ] && [ -n "$SONAR_ORGANIZATION" ]; then
+            if [[ "$SONAR_ORGANIZATION" =~ [[:space:]] ]]; then
+              echo "::error::SONAR_ORGANIZATION must be the SonarQube Cloud organization key, not its display name."
+              exit 1
+            fi
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Node.js for SonarScanner
+        if: steps.sonar-config.outputs.enabled == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        if: steps.sonar-config.outputs.enabled == 'true'
+        run: npm ci
+
+      - name: Analyze with SonarScanner for NPM
+        if: steps.sonar-config.outputs.enabled == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+        run: |
+          export SONAR_SCANNER_JSON_PARAMS="$(node -e 'process.stdout.write(JSON.stringify({
+            "sonar.organization": process.env.SONAR_ORGANIZATION,
+            "sonar.token": process.env.SONAR_TOKEN,
+            "sonar.qualitygate.wait": "true"
+          }))')"
+          npm run sonar
+
+      - name: Explain skipped analysis
+        if: steps.sonar-config.outputs.enabled != 'true'
+        run: echo "SonarQube Cloud analysis skipped; configure the SONAR_ORGANIZATION repository variable and SONAR_TOKEN secret."

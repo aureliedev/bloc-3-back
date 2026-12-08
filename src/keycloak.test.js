@@ -61,10 +61,15 @@ test("accepts a valid Keycloak bearer token and returns its subject", async () =
 });
 
 test("rejects a token with an invalid signature", async () => {
-  const token = createToken();
-  const invalidSignature = token.endsWith("a") ? "b" : "a";
+  const [header, claims, encodedSignature] = createToken().split(".");
+  const signature = Buffer.from(encodedSignature, "base64url");
+  signature[0] ^= 0xff;
   await assert.rejects(
-    authenticate(requestWithToken(`${token.slice(0, -1)}${invalidSignature}`)),
+    authenticate(
+      requestWithToken(
+        `${header}.${claims}.${signature.toString("base64url")}`,
+      ),
+    ),
     AuthenticationError,
   );
 });
