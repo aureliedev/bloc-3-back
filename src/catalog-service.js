@@ -1,10 +1,12 @@
 const http = require("node:http");
 const promClient = require("prom-client");
 const { Pool } = require("pg");
+const { createHttpMetrics } = require("./http-metrics");
 
 const port = Number(process.env.PORT || 3001);
 const metricsRegistry = new promClient.Registry();
 promClient.collectDefaultMetrics({ register: metricsRegistry });
+const recordHttpMetrics = createHttpMetrics(metricsRegistry, "catalog");
 const pool = new Pool({
   host: process.env.DB_HOST || "localhost",
   port: Number(process.env.DB_PORT || 5432),
@@ -53,6 +55,7 @@ async function handleApi(request, response, url) {
 }
 
 const server = http.createServer(async (request, response) => {
+  recordHttpMetrics(request, response);
   const url = new URL(request.url, "http://localhost");
   try {
     await handleApi(request, response, url);

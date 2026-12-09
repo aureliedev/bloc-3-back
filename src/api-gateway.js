@@ -1,10 +1,12 @@
 const http = require("node:http");
 const promClient = require("prom-client");
 const { authenticate, AuthenticationError } = require("./keycloak");
+const { createHttpMetrics } = require("./http-metrics");
 
 const port = Number(process.env.PORT || 3000);
 const metricsRegistry = new promClient.Registry();
 promClient.collectDefaultMetrics({ register: metricsRegistry });
+const recordHttpMetrics = createHttpMetrics(metricsRegistry, "gateway");
 const catalogUrl = process.env.CATALOG_URL || "http://localhost:3001";
 const cartUrl = process.env.CART_URL || "http://localhost:3002";
 const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
@@ -69,6 +71,7 @@ async function proxy(request, response, target, userId) {
 }
 
 const server = http.createServer(async (request, response) => {
+  recordHttpMetrics(request, response);
   applyCors(request, response);
   if (request.method === "OPTIONS") {
     response.writeHead(204);
