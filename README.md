@@ -23,6 +23,16 @@ Les services catalogue et panier ne sont pas exposes directement sur la machine 
 | DELETE | `/api/cart/:lineId` | Supprime une ligne du panier (jeton requis) |
 | DELETE | `/api/cart` | Vide le panier (jeton requis) |
 
+## Metriques Prometheus
+
+Prometheus, Grafana, Loki et Promtail sont integres au meme Docker Compose. Prometheus scrape les metriques de processus et HTTP des services `gateway`, `catalog` et `cart`; Grafana provisionne les sources Prometheus/Loki et le dashboard API. Promtail collecte les logs Docker et les envoie a Loki.
+
+Les interfaces locales sont Prometheus sur `http://localhost:9090`, Grafana sur `http://localhost:3100` et Loki sur `http://localhost:3101`. Les identifiants Grafana sont `GF_SECURITY_ADMIN_USER` et `GF_SECURITY_ADMIN_PASSWORD` du fichier `.env` (valeurs de developpement dans `.env.example`). Ces ports sont lies a `127.0.0.1`; Grafana communique aussi avec Prometheus et Loki sur le reseau Compose.
+
+Pour generer du trafic de test sur la passerelle, le catalogue et le panier sous PowerShell, demarrer d'abord la stack avec `docker compose up -d`, puis lancer `.\scripts\simulate-monitoring-traffic.ps1`. Les parametres `-Count` et `-IntervalSeconds` controlent le nombre de cycles et le delai entre eux.
+
+Les routes `/metrics` ne sont pas authentifiees et ne doivent pas etre exposees directement a Internet. Promtail monte `/var/run/docker.sock` pour decouvrir les conteneurs; ce socket donne un acces privilegie au daemon Docker et doit etre reserve a un environnement de confiance.
+
 ## Swagger / OpenAPI
 
 - Interface Swagger UI : http://localhost:3000/api/docs

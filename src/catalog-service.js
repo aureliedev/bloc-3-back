@@ -1,7 +1,12 @@
 const http = require("node:http");
+const promClient = require("prom-client");
 const { Pool } = require("pg");
+const { createHttpMetrics } = require("./http-metrics");
 
 const port = Number(process.env.PORT || 3001);
+const metricsRegistry = new promClient.Registry();
+promClient.collectDefaultMetrics({ register: metricsRegistry });
+const recordHttpMetrics = createHttpMetrics(metricsRegistry, "catalog");
 const pool = new Pool({
   host: process.env.DB_HOST || "localhost",
   port: Number(process.env.DB_PORT || 5432),
@@ -20,6 +25,11 @@ function sendJson(response, status, payload) {
 async function handleApi(request, response, url) {
   if (request.method === "GET" && url.pathname === "/health") {
     return sendJson(response, 200, { status: "ok" });
+  }
+
+  if (request.method === "GET" && url.pathname === "/metrics") {
+    response.writeHead(200, { "Content-Type": metricsRegistry.contentType });
+    return response.end(await metricsRegistry.metrics());
   }
 
   if (request.method === "GET" && url.pathname === "/api/items") {
@@ -45,6 +55,7 @@ async function handleApi(request, response, url) {
 }
 
 const server = http.createServer(async (request, response) => {
+  recordHttpMetrics(request, response);
   const url = new URL(request.url, "http://localhost");
   try {
     await handleApi(request, response, url);
