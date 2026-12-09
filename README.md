@@ -32,6 +32,7 @@ Les interfaces locales sont Prometheus sur `http://localhost:9090`, Grafana sur 
 Pour generer du trafic de test sur la passerelle, le catalogue et le panier sous PowerShell, demarrer d'abord la stack avec `docker compose up -d`, puis lancer `.\scripts\simulate-monitoring-traffic.ps1`. Les parametres `-Count` et `-IntervalSeconds` controlent le nombre de cycles et le delai entre eux.
 
 Les routes `/metrics` ne sont pas authentifiees et ne doivent pas etre exposees directement a Internet. Promtail monte `/var/run/docker.sock` pour decouvrir les conteneurs; ce socket donne un acces privilegie au daemon Docker et doit etre reserve a un environnement de confiance.
+
 ## Swagger / OpenAPI
 
 - Interface Swagger UI : http://localhost:3000/api/docs
