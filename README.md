@@ -23,6 +23,12 @@ Les services catalogue et panier ne sont pas exposes directement sur la machine 
 | DELETE | `/api/cart/:lineId` | Supprime une ligne du panier (jeton requis) |
 | DELETE | `/api/cart` | Vide le panier (jeton requis) |
 
+## Metriques Prometheus
+
+Chaque service expose `GET /metrics` avec les metriques de processus. Depuis un conteneur Prometheus partageant le reseau Docker Compose, configurez les cibles `gateway:3000`, `catalog:3001` et `cart:3002` avec le chemin par defaut `/metrics`. Cette route du panier est volontairement accessible sans authentification pour le scraping.
+
+En local, la gateway rend aussi cette route accessible sur `http://localhost:3000/metrics`. Pour un deploiement non local, restreignez l'acces reseau a cette route : les metriques ne sont pas authentifiees.
+
 ## Demarrage
 
 Copier `.env.example` vers `.env`, puis lancer les services et leurs trois bases isolees :

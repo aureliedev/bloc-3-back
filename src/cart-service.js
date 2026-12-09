@@ -1,7 +1,10 @@
 const http = require("node:http");
+const promClient = require("prom-client");
 const { Pool } = require("pg");
 
 const port = Number(process.env.PORT || 3002);
+const metricsRegistry = new promClient.Registry();
+promClient.collectDefaultMetrics({ register: metricsRegistry });
 const catalogUrl = process.env.CATALOG_URL || "http://localhost:3001";
 const pool = new Pool({
   host: process.env.DB_HOST || "localhost",
@@ -66,6 +69,11 @@ async function getCatalogItem(itemId) {
 async function handleApi(request, response, url) {
   if (request.method === "GET" && url.pathname === "/health") {
     return sendJson(response, 200, { status: "ok" });
+  }
+
+  if (request.method === "GET" && url.pathname === "/metrics") {
+    response.writeHead(200, { "Content-Type": metricsRegistry.contentType });
+    return response.end(await metricsRegistry.metrics());
   }
 
   const userId = request.headers["x-user-id"];

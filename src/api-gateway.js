@@ -1,7 +1,10 @@
 const http = require("node:http");
+const promClient = require("prom-client");
 const { authenticate, AuthenticationError } = require("./keycloak");
 
 const port = Number(process.env.PORT || 3000);
+const metricsRegistry = new promClient.Registry();
+promClient.collectDefaultMetrics({ register: metricsRegistry });
 const catalogUrl = process.env.CATALOG_URL || "http://localhost:3001";
 const cartUrl = process.env.CART_URL || "http://localhost:3002";
 const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
@@ -74,6 +77,10 @@ const server = http.createServer(async (request, response) => {
 
   const url = new URL(request.url, "http://localhost");
   try {
+    if (url.pathname === "/metrics" && request.method === "GET") {
+      response.writeHead(200, { "Content-Type": metricsRegistry.contentType });
+      return response.end(await metricsRegistry.metrics());
+    }
     if (url.pathname === "/api/health" && request.method === "GET") {
       return sendJson(response, 200, { status: "ok" });
     }
