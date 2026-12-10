@@ -23,6 +23,7 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
+/** Reads a JSON request body, rejecting payloads larger than 16 KiB. */
 function readJson(request) {
   return new Promise((resolve, reject) => {
     let body = "";
@@ -50,6 +51,7 @@ function readJson(request) {
   });
 }
 
+/** Loads an item from the catalog, mapping missing items and upstream failures to HTTP errors. */
 async function getCatalogItem(itemId) {
   let response;
   try {
@@ -106,6 +108,7 @@ async function handleApi(request, response, url) {
     }
 
     const item = await getCatalogItem(itemId);
+    // Keep the item details as they were when added, even if the catalog later changes.
     const result = await pool.query(
       `INSERT INTO cart_lines (user_id, item_id, item_snapshot)
        VALUES ($1, $2, $3)

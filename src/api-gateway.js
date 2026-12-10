@@ -4,7 +4,7 @@ const path = require("node:path");
 const promClient = require("prom-client");
 const swaggerUiDist = require("swagger-ui-dist");
 
-const { authenticate, AuthenticationError } = require("./keycloak");
+const { authenticate, authenticateAdmin, AuthenticationError } = require("./keycloak");
 const { createHttpMetrics } = require("./http-metrics");
 const openApiDocument = require("./openapi.json");
 
@@ -57,7 +57,7 @@ function applyCors(request, response, allowedOrigins) {
     response.setHeader("Vary", "Origin");
   }
 
-  response.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
 }
 
@@ -207,6 +207,16 @@ async function handleRequest({
   }
 
   if (
+    request.method === "PUT" &&
+    /^\/api\/items\/\d+\/price$/.test(url.pathname)
+  ) {
+    // Only administrators may change catalog prices.
+    const userId = await authenticateAdmin(request);
+    await proxyRequest(request, response, configuration.catalogUrl, userId);
+    return;
+  }
+
+  if (
     url.pathname === "/api/items" ||
     url.pathname.startsWith("/api/items/")
   ) {
@@ -215,6 +225,7 @@ async function handleRequest({
   }
 
   if (url.pathname === "/api/cart" || url.pathname.startsWith("/api/cart/")) {
+    // The gateway passes the verified identity to the cart service as its user scope.
     const userId = await authenticate(request);
     await proxyRequest(request, response, configuration.cartUrl, userId);
     return;

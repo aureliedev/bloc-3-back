@@ -8,15 +8,17 @@
     "start:gateway": "node src/api-gateway.js",
     "start:catalog": "node src/catalog-service.js",
     "start:cart": "node src/cart-service.js",
-    "check": "node --check src/api-gateway.js && node --check src/catalog-service.js && node --check src/cart-service.js && node --check src/keycloak.js && node --check src/http-metrics.js && node --check src/keycloak.test.js && node --check src/http-metrics.test.js",
-    "test": "node --test src/keycloak.test.js src/http-metrics.test.js",
+    "check": "node --check src/api-gateway.js && node --check src/catalog-service.js && node --check src/cart-service.js && node --check src/keycloak.js && node --check src/http-metrics.js && node --check src/price-events.js && node --check src/price-event-worker.js && node --check src/keycloak.test.js && node --check src/http-metrics.test.js && node --check src/price-events.test.js",
+    "test": "node --test src/keycloak.test.js src/http-metrics.test.js src/price-events.test.js",
     "sonar": "npx --yes @sonar/scan@5.1.0"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "pg": "^8.13.1",
+    "jose": "^6.3.1",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.23.1",
     "prom-client": "^15.1.3",
     "swagger-ui-dist": "^5.36.0"
   }

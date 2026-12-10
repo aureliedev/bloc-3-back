@@ -1,5 +1,6 @@
 const promClient = require("prom-client");
 
+/** Records completed request counts and durations, excluding Prometheus scrapes. */
 function createHttpMetrics(registry, service) {
   const labelNames = ["service", "method", "status"];
   const requests = new promClient.Counter({
