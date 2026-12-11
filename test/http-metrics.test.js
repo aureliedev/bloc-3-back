@@ -3,7 +3,7 @@ const http = require("node:http");
 const { once } = require("node:events");
 const { after, before, test } = require("node:test");
 const promClient = require("prom-client");
-const { createHttpMetrics } = require("./http-metrics");
+const { createHttpMetrics } = require("../src/http-metrics");
 
 const registry = new promClient.Registry();
 const recordHttpMetrics = createHttpMetrics(registry, "test");

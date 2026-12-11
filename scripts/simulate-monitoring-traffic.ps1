@@ -8,23 +8,25 @@ param(
 
 $ErrorActionPreference = "Stop"
 $composeFile = Join-Path $PSScriptRoot "..\docker-compose.yml"
+$envFile = Join-Path $PSScriptRoot "..\.env"
 
 $dockerInfo = & docker info --format '{{.ServerVersion}}' 2>&1
 if ($LASTEXITCODE -ne 0) {
   $details = $dockerInfo -join " "
-  throw "Docker is unavailable. Start Docker Desktop and run 'docker compose up -d' before simulating traffic. Details: $details"
+  throw "Docker is unavailable. Start Docker Desktop and run 'docker compose --env-file .env up -d' before simulating traffic. Details: $details"
 }
 
-$runningServices = & docker compose -f $composeFile ps --status running --services 2>&1
+$runningServices = & docker compose --env-file $envFile -f $composeFile ps --status running --services 2>&1
 if ($LASTEXITCODE -ne 0) {
   $details = $runningServices -join " "
   throw "Unable to inspect Docker Compose services. Details: $details"
 }
 
 $runningServices = @($runningServices | ForEach-Object { "$_".Trim() })
-$missingServices = @("gateway", "catalog", "cart" | Where-Object { $_ -notin $runningServices })
+$requiredServices = @("gateway", "catalog", "cart", "kafka", "price-event-worker")
+$missingServices = @($requiredServices | Where-Object { $_ -notin $runningServices })
 if ($missingServices.Count -gt 0) {
-  throw "Required services are not running: $($missingServices -join ', '). Start them with 'docker compose up -d'."
+  throw "Required services are not running: $($missingServices -join ', '). Start them with 'docker compose --env-file .env up -d'."
 }
 
 $javascript = @'
@@ -36,6 +38,7 @@ const requests = [
   ["catalog", "http://catalog:3001/health"],
   ["catalog", "http://catalog:3001/api/items"],
   ["cart", "http://cart:3002/health"],
+  ["price-event-worker", "http://price-event-worker:3003/metrics"],
 ];
 
 const delay = (milliseconds) =>
@@ -54,6 +57,29 @@ const delay = (milliseconds) =>
       }
     }
 
+    const itemUrl = "http://catalog:3001/api/items/1";
+    const itemResponse = await fetch(itemUrl, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!itemResponse.ok) {
+      throw new Error(`Catalog item lookup failed with HTTP ${itemResponse.status}`);
+    }
+    const item = await itemResponse.json();
+    const firstPrice = Number(item.price) <= 80 ? 140 : 80;
+    for (const newPrice of [firstPrice, firstPrice === 80 ? 140 : 80]) {
+      const priceResponse = await fetch(
+        `${itemUrl}/price?price=${newPrice}`,
+        { method: "PUT", signal: AbortSignal.timeout(10000) },
+      );
+      await priceResponse.arrayBuffer();
+      console.log(
+        `[${iteration}/${count}] catalog item ${item.id} price -> ${newPrice} (${priceResponse.status})`,
+      );
+      if (!priceResponse.ok) {
+        throw new Error(`Price update failed with HTTP ${priceResponse.status}`);
+      }
+    }
+
     if (iteration < count && intervalSeconds > 0) {
       await delay(intervalSeconds * 1000);
     }
@@ -64,7 +90,7 @@ const delay = (milliseconds) =>
 });
 '@
 
-& docker compose -f $composeFile exec -T gateway node -e $javascript "$Count" "$IntervalSeconds"
+& docker compose --env-file $envFile -f $composeFile exec -T gateway node -e $javascript "$Count" "$IntervalSeconds"
 if ($LASTEXITCODE -ne 0) {
   throw "Traffic simulation failed (docker compose exit code $LASTEXITCODE)."
 }

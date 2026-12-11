@@ -27,6 +27,10 @@
         "description": "Utilisateur inscrit : peut gerer son panier"
       },
       {
+        "name": "admin",
+        "description": "Administrateur : peut modifier les prix du catalogue"
+      },
+      {
         "name": "default-roles-collector-shop",
         "description": "Roles donnes automatiquement a chaque nouvel inscrit",
         "composite": true,
@@ -37,6 +41,36 @@
       }
     ]
   },
+  "users": [
+    {
+      "username": "user",
+      "email": "user@collector.local",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["membre"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "admin",
+      "email": "admin@collector.local",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["membre", "admin"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_ADMIN_ACCOUNT_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    }
+  ],
   "clients": [
     {
       "clientId": "collector-front",

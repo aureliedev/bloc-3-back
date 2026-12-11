@@ -25,6 +25,13 @@ scrape_configs:
         labels:
           service: cart
 
+  - job_name: price-event-worker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["price-event-worker:3003"]
+        labels:
+          service: price-event-worker
+
   - job_name: prometheus
     static_configs:
       - targets: ["prometheus:9090"]

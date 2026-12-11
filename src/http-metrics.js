@@ -1,5 +1,6 @@
 const promClient = require("prom-client");
 
+/** Records completed request counts and durations, excluding Prometheus scrapes. */
 function createHttpMetrics(registry, service) {
   const labelNames = ["service", "method", "status"];
   const requests = new promClient.Counter({
@@ -38,4 +39,10 @@ function createHttpMetrics(registry, service) {
   };
 }
 
-module.exports = { createHttpMetrics };
+/** Writes a registry's metrics using Prometheus' content type. */
+async function sendPrometheusMetrics(response, registry) {
+  response.writeHead(200, { "Content-Type": registry.contentType });
+  response.end(await registry.metrics());
+}
+
+module.exports = { createHttpMetrics, sendPrometheusMetrics };

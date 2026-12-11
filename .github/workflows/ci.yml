@@ -2,6 +2,9 @@ name: Backend CI
 
 on:
   push:
+    branches:
+      - dev
+      - main
   pull_request:
 
 permissions:
@@ -40,6 +43,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Check SonarQube configuration
         id: sonar-config
