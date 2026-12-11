@@ -39,4 +39,10 @@ function createHttpMetrics(registry, service) {
   };
 }
 
-module.exports = { createHttpMetrics };
+/** Writes a registry's metrics using Prometheus' content type. */
+async function sendPrometheusMetrics(response, registry) {
+  response.writeHead(200, { "Content-Type": registry.contentType });
+  response.end(await registry.metrics());
+}
+
+module.exports = { createHttpMetrics, sendPrometheusMetrics };

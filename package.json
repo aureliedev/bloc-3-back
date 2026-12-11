@@ -8,14 +8,16 @@
     "start:gateway": "node src/api-gateway.js",
     "start:catalog": "node src/catalog-service.js",
     "start:cart": "node src/cart-service.js",
-    "check": "node --check src/api-gateway.js && node --check src/catalog-service.js && node --check src/cart-service.js && node --check src/keycloak.js && node --check src/http-metrics.js && node --check src/price-events.js && node --check src/price-event-worker.js && node --check src/keycloak.test.js && node --check src/http-metrics.test.js && node --check src/price-events.test.js",
-    "test": "node --test src/keycloak.test.js src/http-metrics.test.js src/price-events.test.js",
+    "check": "node -e \"for (const file of require('node:fs').readdirSync('src').filter(file => file.endsWith('.js'))) require('node:child_process').execFileSync(process.execPath, ['--check', 'src/' + file], { stdio: 'inherit' })\"",
+    "test": "node --test",
     "sonar": "npx --yes @sonar/scan@5.1.0"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "express": "^5.3.0",
+    "http-proxy-middleware": "^3.0.11",
     "jose": "^6.3.1",
     "kafkajs": "^2.2.4",
     "pg": "^8.23.1",

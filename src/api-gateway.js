@@ -1,11 +1,14 @@
 const fs = require("node:fs");
+const express = require("express");
 const http = require("node:http");
 const path = require("node:path");
 const promClient = require("prom-client");
 const swaggerUiDist = require("swagger-ui-dist");
+const { createProxyMiddleware } = require("http-proxy-middleware");
 
 const { authenticate, authenticateAdmin, AuthenticationError } = require("./keycloak");
-const { createHttpMetrics } = require("./http-metrics");
+const { createHttpMetrics, sendPrometheusMetrics } = require("./http-metrics");
+const { sendJson } = require("./http-response");
 const openApiDocument = require("./openapi.json");
 
 const DEFAULT_PORT = 3000;
@@ -38,13 +41,6 @@ function createConfiguration(environment = process.env) {
   };
 }
 
-function sendJson(response, status, payload) {
-  response.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-  });
-  response.end(JSON.stringify(payload));
-}
-
 function sendResponse(response, status, body, headers = {}) {
   response.writeHead(status, headers);
   response.end(body);
@@ -61,53 +57,18 @@ function applyCors(request, response, allowedOrigins) {
   response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
 }
 
-async function readRequestBody(request) {
-  if (request.method === "GET" || request.method === "HEAD") {
-    return undefined;
-  }
-
-  const chunks = [];
-  for await (const chunk of request) {
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
-async function proxyRequest(request, response, target, userId) {
+function prepareProxyRequest(request, response, next) {
   const headers = {};
-
-  if (request.headers["content-type"]) {
-    headers["content-type"] = request.headers["content-type"];
+  for (const name of ["content-type", "content-length", "transfer-encoding"]) {
+    if (request.headers[name]) {
+      headers[name] = request.headers[name];
+    }
   }
-  if (userId) {
-    headers["x-user-id"] = userId;
+  if (request.userId) {
+    headers["x-user-id"] = request.userId;
   }
-
-  let upstream;
-  try {
-    upstream = await fetch(`${target}${request.url}`, {
-      method: request.method,
-      headers,
-      body: await readRequestBody(request),
-      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
-    });
-  } catch {
-    sendJson(response, 503, { error: "Backend service unavailable" });
-    return;
-  }
-
-  const upstreamHeaders = {};
-  const contentType = upstream.headers.get("content-type");
-  if (contentType) {
-    upstreamHeaders["Content-Type"] = contentType;
-  }
-
-  sendResponse(
-    response,
-    upstream.status,
-    Buffer.from(await upstream.arrayBuffer()),
-    upstreamHeaders,
-  );
+  request.headers = headers;
+  next();
 }
 
 function createSwaggerPage() {
@@ -156,94 +117,39 @@ function serveSwaggerAssets() {
 }
 
 function createMetricsHandler(metricsRegistry) {
-  return async (request, response) => {
-    if (request.method !== "GET") {
-      return sendJson(response, 404, { error: "Route not found" });
-    }
-
-    sendResponse(response, 200, await metricsRegistry.metrics(), {
-      "Content-Type": metricsRegistry.contentType,
-    });
-  };
-}
-
-async function handleRequest({
-  request,
-  response,
-  url,
-  configuration,
-  metricsHandler,
-  swaggerAssetHandler,
-}) {
-  if (url.pathname === "/metrics") {
-    return metricsHandler(request, response);
-  }
-
-  if (request.method === "GET" && url.pathname === "/api/docs") {
-    sendResponse(response, 302, "", { Location: "/api/docs/" });
-    return;
-  }
-
-  if (request.method === "GET" && url.pathname === "/api/docs/") {
-    sendResponse(response, 200, createSwaggerPage(), {
-      "Content-Type": "text/html; charset=utf-8",
-    });
-    return;
-  }
-
-  if (request.method === "GET" && url.pathname.startsWith("/api/docs/")) {
-    swaggerAssetHandler(request, response, url.pathname);
-    return;
-  }
-
-  if (request.method === "GET" && url.pathname === "/api/openapi.json") {
-    sendJson(response, 200, openApiDocument);
-    return;
-  }
-
-  if (request.method === "GET" && url.pathname === "/api/health") {
-    sendJson(response, 200, { status: "ok" });
-    return;
-  }
-
-  if (
-    request.method === "PUT" &&
-    /^\/api\/items\/\d+\/price$/.test(url.pathname)
-  ) {
-    // Only administrators may change catalog prices.
-    const userId = await authenticateAdmin(request);
-    await proxyRequest(request, response, configuration.catalogUrl, userId);
-    return;
-  }
-
-  if (
-    url.pathname === "/api/items" ||
-    url.pathname.startsWith("/api/items/")
-  ) {
-    await proxyRequest(request, response, configuration.catalogUrl);
-    return;
-  }
-
-  if (url.pathname === "/api/cart" || url.pathname.startsWith("/api/cart/")) {
-    // The gateway passes the verified identity to the cart service as its user scope.
-    const userId = await authenticate(request);
-    await proxyRequest(request, response, configuration.cartUrl, userId);
-    return;
-  }
-
-  sendJson(response, 404, { error: "Route not found" });
+  return async (request, response) => sendPrometheusMetrics(response, metricsRegistry);
 }
 
 function createGatewayServer(environment = process.env) {
   const configuration = createConfiguration(environment);
   const metricsRegistry = new promClient.Registry();
   promClient.collectDefaultMetrics({ register: metricsRegistry });
-
+  const app = express();
+  app.disable('x-powered-by');
+  app.enable("case sensitive routing");
+  app.enable("strict routing");
   const recordHttpMetrics = createHttpMetrics(metricsRegistry, "gateway");
   const metricsHandler = createMetricsHandler(metricsRegistry);
   const swaggerAssetHandler = serveSwaggerAssets();
+  const createServiceProxy = (target) =>
+    createProxyMiddleware({
+      target,
+      changeOrigin: true,
+      timeout: PROXY_TIMEOUT_MS,
+      proxyTimeout: PROXY_TIMEOUT_MS,
+      on: {
+        error(error, request, response) {
+          console.error("API gateway proxy error:", error.message);
+          if (!response.headersSent) {
+            sendJson(response, 503, { error: "Backend service unavailable" });
+          }
+        },
+      },
+    });
+  const catalogProxy = createServiceProxy(configuration.catalogUrl);
+  const cartProxy = createServiceProxy(configuration.cartUrl);
 
-  const server = http.createServer(async (request, response) => {
+  app.use((request, response, next) => {
     recordHttpMetrics(request, response);
     applyCors(request, response, configuration.allowedOrigins);
 
@@ -251,30 +157,81 @@ function createGatewayServer(environment = process.env) {
       sendResponse(response, 204, "");
       return;
     }
-
-    const url = new URL(request.url, "http://localhost");
-    try {
-      await handleRequest({
-        request,
-        response,
-        url,
-        configuration,
-        metricsHandler,
-        swaggerAssetHandler,
-      });
-    } catch (error) {
-      if (error instanceof AuthenticationError) {
-        sendJson(response, error.status, { error: error.message });
-        return;
-      }
-
-      console.error("API gateway error:", error);
-      if (!response.headersSent) {
-        sendJson(response, 500, { error: "Internal server error" });
-      }
-    }
+    next();
   });
 
+  app.get("/metrics", metricsHandler);
+
+  app.get("/api/docs", (request, response) => {
+    sendResponse(response, 302, "", { Location: "/api/docs/" });
+  });
+
+  app.get("/api/docs/", (request, response) => {
+    sendResponse(response, 200, createSwaggerPage(), {
+      "Content-Type": "text/html; charset=utf-8",
+    });
+  });
+
+  app.get(/^\/api\/docs\/(.+)$/, (request, response) => {
+    const pathname = new URL(request.originalUrl, "http://localhost").pathname;
+    swaggerAssetHandler(request, response, pathname);
+  });
+
+  app.get("/api/openapi.json", (request, response) => {
+    sendJson(response, 200, openApiDocument);
+  });
+
+  app.get("/api/health", (request, response) => {
+    sendJson(response, 200, { status: "ok" });
+  });
+
+  app.put(
+    /^\/api\/items\/\d+\/price$/,
+    async (request, response, next) => {
+      // Only administrators may change catalog prices.
+      request.userId = await authenticateAdmin(request);
+      next();
+    },
+    prepareProxyRequest,
+    catalogProxy,
+  );
+
+  app.all(
+    /^\/api\/items(?:\/.*)?$/,
+    prepareProxyRequest,
+    catalogProxy,
+  );
+
+  app.all(
+    /^\/api\/cart(?:\/.*)?$/,
+    async (request, response, next) => {
+      // The gateway passes the verified identity to the cart service as its user scope.
+      request.userId = await authenticate(request);
+      next();
+    },
+    prepareProxyRequest,
+    cartProxy,
+  );
+
+  app.use((request, response) => {
+    sendJson(response, 404, { error: "Route not found" });
+  });
+
+  app.use((error, request, response, next) => {
+    if (error instanceof AuthenticationError) {
+      sendJson(response, error.status, { error: error.message });
+      return;
+    }
+
+    console.error("API gateway error:", error);
+    if (!response.headersSent) {
+      sendJson(response, 500, { error: "Internal server error" });
+      return;
+    }
+    next(error);
+  });
+
+  const server = http.createServer(app);
   return { server, configuration };
 }
 
@@ -288,6 +245,4 @@ if (require.main === module) {
 module.exports = {
   createGatewayServer,
   createConfiguration,
-  handleRequest,
-  proxyRequest,
 };

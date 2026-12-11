@@ -1,6 +1,7 @@
-const http = require("node:http");
+const express = require("express");
 const promClient = require("prom-client");
 const { Kafka } = require("kafkajs");
+const { sendPrometheusMetrics } = require("./http-metrics");
 const { topic } = require("./price-events");
 
 const metricsPort = 3003;
@@ -17,19 +18,34 @@ const flaggedEvents = new promClient.Counter({
   registers: [metricsRegistry],
 });
 
-http
-  .createServer(async (request, response) => {
-    if (request.method !== "GET" || request.url !== "/metrics") {
-      response.writeHead(404);
-      return response.end();
-    }
+const metricsApp = express();
+metricsApp.disable('x-powered-by');
+metricsApp.enable("case sensitive routing");
+metricsApp.enable("strict routing");
+metricsApp.use((request, response, next) => {
+  if (request.method === "OPTIONS") {
+    response.writeHead(404);
+    response.end();
+    return;
+  }
+  next();
+});
+metricsApp.get("/metrics", async (request, response) => {
+  if (request.originalUrl !== "/metrics") {
+    response.writeHead(404);
+    response.end();
+    return;
+  }
+  await sendPrometheusMetrics(response, metricsRegistry);
+});
+metricsApp.use((request, response) => {
+  response.writeHead(404);
+  response.end();
+});
 
-    response.writeHead(200, { "Content-Type": metricsRegistry.contentType });
-    response.end(await metricsRegistry.metrics());
-  })
-  .listen(metricsPort, () => {
-    console.info(`Price event worker metrics listening on port ${metricsPort}`);
-  });
+metricsApp.listen(metricsPort, () => {
+  console.info(`Price event worker metrics listening on port ${metricsPort}`);
+});
 
 const kafka = new Kafka({
   clientId: "collector-price-worker",

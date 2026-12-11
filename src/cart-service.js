@@ -1,7 +1,8 @@
-const http = require("node:http");
+const express = require("express");
 const promClient = require("prom-client");
 const { Pool } = require("pg");
-const { createHttpMetrics } = require("./http-metrics");
+const { createHttpMetrics, sendPrometheusMetrics } = require("./http-metrics");
+const { sendJson } = require("./http-response");
 
 const port = Number(process.env.PORT || 3002);
 const metricsRegistry = new promClient.Registry();
@@ -15,41 +16,6 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD || "cart",
   database: process.env.DB_NAME || "collector_cart",
 });
-
-function sendJson(response, status, payload) {
-  response.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-  });
-  response.end(JSON.stringify(payload));
-}
-
-/** Reads a JSON request body, rejecting payloads larger than 16 KiB. */
-function readJson(request) {
-  return new Promise((resolve, reject) => {
-    let body = "";
-    let rejected = false;
-    request.setEncoding("utf8");
-    request.on("data", (chunk) => {
-      if (rejected) return;
-      if (Buffer.byteLength(body) + Buffer.byteLength(chunk) > 16_384) {
-        rejected = true;
-        return reject(Object.assign(new Error("Request body too large"), { status: 413 }));
-      }
-      body += chunk;
-    });
-    request.on("end", () => {
-      if (rejected) return;
-      try {
-        resolve(body ? JSON.parse(body) : {});
-      } catch {
-        reject(Object.assign(new Error("Invalid JSON body"), { status: 400 }));
-      }
-    });
-    request.on("error", (error) => {
-      if (!rejected) reject(error);
-    });
-  });
-}
 
 /** Loads an item from the catalog, mapping missing items and upstream failures to HTTP errors. */
 async function getCatalogItem(itemId) {
@@ -70,35 +36,59 @@ async function getCatalogItem(itemId) {
   return response.json();
 }
 
-async function handleApi(request, response, url) {
-  if (request.method === "GET" && url.pathname === "/health") {
-    return sendJson(response, 200, { status: "ok" });
-  }
+const app = express();
+app.disable('x-powered-by');
+app.enable("case sensitive routing");
+app.enable("strict routing");
 
-  if (request.method === "GET" && url.pathname === "/metrics") {
-    response.writeHead(200, { "Content-Type": metricsRegistry.contentType });
-    return response.end(await metricsRegistry.metrics());
-  }
+app.use((request, response, next) => {
+  recordHttpMetrics(request, response);
+  next();
+});
 
-  const userId = request.headers["x-user-id"];
+app.get("/health", (request, response) => {
+  sendJson(response, 200, { status: "ok" });
+});
+
+app.get("/metrics", async (request, response) => {
+  await sendPrometheusMetrics(response, metricsRegistry);
+});
+
+app.use((request, response, next) => {
+  const userId = request.get("x-user-id");
   if (typeof userId !== "string" || !userId) {
-    return sendJson(response, 401, { error: "Authentication required" });
+    sendJson(response, 401, { error: "Authentication required" });
+    return;
   }
+  request.userId = userId;
+  next();
+});
 
-  if (request.method === "GET" && url.pathname === "/api/cart") {
-    const result = await pool.query(
-      "SELECT id, item_snapshot FROM cart_lines WHERE user_id = $1 ORDER BY id",
-      [userId],
-    );
-    return sendJson(
-      response,
-      200,
-      result.rows.map((line) => ({ id: line.id, item: line.item_snapshot })),
-    );
+app.use((request, response, next) => {
+  if (request.method === "OPTIONS") {
+    sendJson(response, 404, { error: "Route not found" });
+    return;
   }
+  next();
+});
 
-  if (request.method === "POST" && url.pathname === "/api/cart") {
-    const body = await readJson(request);
+app.get("/api/cart", async (request, response) => {
+  const result = await pool.query(
+    "SELECT id, item_snapshot FROM cart_lines WHERE user_id = $1 ORDER BY id",
+    [request.userId],
+  );
+  sendJson(
+    response,
+    200,
+    result.rows.map((line) => ({ id: line.id, item: line.item_snapshot })),
+  );
+});
+
+app.post(
+  "/api/cart",
+  express.json({ limit: Infinity, strict: false, type: () => true }),
+  async (request, response) => {
+    const body = request.body ?? {};
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return sendJson(response, 400, { error: "A valid itemId is required" });
     }
@@ -113,48 +103,56 @@ async function handleApi(request, response, url) {
       `INSERT INTO cart_lines (user_id, item_id, item_snapshot)
        VALUES ($1, $2, $3)
        RETURNING id`,
-      [userId, item.id, item],
+      [request.userId, item.id, item],
     );
     return sendJson(response, 201, { id: result.rows[0].id, item });
+  },
+);
+
+app.delete("/api/cart/:lineId", async (request, response) => {
+  if (!/^\d+$/.test(request.params.lineId)) {
+    return sendJson(response, 404, { error: "Route not found" });
   }
 
-  const lineMatch = url.pathname.match(/^\/api\/cart\/(\d+)$/);
-  if (request.method === "DELETE" && lineMatch) {
-    const result = await pool.query(
-      "DELETE FROM cart_lines WHERE id = $1 AND user_id = $2",
-      [lineMatch[1], userId],
-    );
-    if (result.rowCount === 0) {
-      return sendJson(response, 404, { error: "Cart line not found" });
-    }
-    response.writeHead(204);
-    return response.end();
+  const result = await pool.query(
+    "DELETE FROM cart_lines WHERE id = $1 AND user_id = $2",
+    [request.params.lineId, request.userId],
+  );
+  if (result.rowCount === 0) {
+    return sendJson(response, 404, { error: "Cart line not found" });
   }
+  response.writeHead(204);
+  return response.end();
+});
 
-  if (request.method === "DELETE" && url.pathname === "/api/cart") {
-    await pool.query("DELETE FROM cart_lines WHERE user_id = $1", [userId]);
-    response.writeHead(204);
-    return response.end();
-  }
+app.delete("/api/cart", async (request, response) => {
+  await pool.query("DELETE FROM cart_lines WHERE user_id = $1", [request.userId]);
+  response.writeHead(204);
+  response.end();
+});
 
+app.use((request, response) => {
   return sendJson(response, 404, { error: "Route not found" });
+});
+
+app.use((error, request, response, next) => {
+  console.error("Cart service error:", error.message);
+  if (response.headersSent) {
+    return next(error);
+  }
+
+  if (error.type === "entity.parse.failed") {
+    return sendJson(response, 400, { error: "Invalid JSON body" });
+  }
+  sendJson(response, error.status || 503, {
+    error: error.status ? error.message : "Cart service unavailable",
+  });
+});
+
+if (require.main === module) {
+  app.listen(port, () => {
+    console.log(`Cart service listening on port ${port}`);
+  });
 }
 
-const server = http.createServer(async (request, response) => {
-  recordHttpMetrics(request, response);
-  const url = new URL(request.url, "http://localhost");
-  try {
-    await handleApi(request, response, url);
-  } catch (error) {
-    console.error("Cart service error:", error.message);
-    if (!response.headersSent) {
-      sendJson(response, error.status || 503, {
-        error: error.status ? error.message : "Cart service unavailable",
-      });
-    }
-  }
-});
-
-server.listen(port, () => {
-  console.log(`Cart service listening on port ${port}`);
-});
+module.exports = { app };
