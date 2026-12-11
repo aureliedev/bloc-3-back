@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { after, before, test } = require("node:test");
-const { app } = require("./catalog-service");
+const { app } = require("../src/catalog-service");
 
 let server;
 let baseUrl;

@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const { once } = require("node:events");
 const { after, before, test } = require("node:test");
-const { createGatewayServer } = require("./api-gateway");
+const { createGatewayServer } = require("../src/api-gateway");
 
 let server;
 let catalogServer;

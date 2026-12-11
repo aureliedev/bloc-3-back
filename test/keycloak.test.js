@@ -26,7 +26,7 @@ before(async () => {
   process.env.KEYCLOAK_JWKS_URL = `http://127.0.0.1:${port}/jwks`;
   process.env.KEYCLOAK_ISSUER = issuer;
   process.env.KEYCLOAK_AUDIENCE = "collector-api";
-  ({ authenticate, authenticateAdmin, AuthenticationError } = require("./keycloak"));
+  ({ authenticate, authenticateAdmin, AuthenticationError } = require("../src/keycloak"));
 });
 
 after(async () => {

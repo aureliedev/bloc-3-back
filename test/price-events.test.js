@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { createPriceEventPublisher, topic } = require("./price-events");
+const { createPriceEventPublisher, topic } = require("../src/price-events");
 
 test("publishes price changes with the item as Kafka message key", async () => {
   const calls = [];
