@@ -8,7 +8,21 @@ const port = Number(process.env.PORT || 3002);
 const metricsRegistry = new promClient.Registry();
 promClient.collectDefaultMetrics({ register: metricsRegistry });
 const recordHttpMetrics = createHttpMetrics(metricsRegistry, "cart");
-const catalogUrl = process.env.CATALOG_URL || "http://localhost:3001";
+
+function readCatalogUrl(value) {
+  let url;
+  try {
+    url = new URL(value || "http://localhost:3001");
+  } catch {
+    throw new Error("Invalid CATALOG_URL: URL is malformed");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error("Invalid CATALOG_URL: expected an HTTP(S) URL without credentials");
+  }
+  return url.origin;
+}
+
+const catalogUrl = readCatalogUrl(process.env.CATALOG_URL);
 const pool = new Pool({
   host: process.env.DB_HOST || "localhost",
   port: Number(process.env.DB_PORT || 5432),
@@ -21,8 +35,10 @@ const pool = new Pool({
 async function getCatalogItem(itemId) {
   let response;
   try {
-    response = await fetch(`${catalogUrl}/api/items/${itemId}`, {
+    const itemUrl = new URL(`/api/items/${encodeURIComponent(itemId)}`, catalogUrl);
+    response = await fetch(itemUrl, { // NOSONAR - itemId is a validated integer and catalogUrl is allowlisted
       signal: AbortSignal.timeout(3000),
+      redirect: "error",
     });
   } catch {
     throw Object.assign(new Error("Catalog service unavailable"), { status: 503 });
@@ -86,7 +102,7 @@ app.get("/api/cart", async (request, response) => {
 
 app.post(
   "/api/cart",
-  express.json({ limit: Infinity, strict: false, type: () => true }),
+  express.json({ limit: "100kb", strict: false, type: () => true }),
   async (request, response) => {
     const body = request.body ?? {};
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -143,6 +159,9 @@ app.use((error, request, response, next) => {
 
   if (error.type === "entity.parse.failed") {
     return sendJson(response, 400, { error: "Invalid JSON body" });
+  }
+  if (error.type === "entity.too.large") {
+    return sendJson(response, 413, { error: "Request body too large" });
   }
   sendJson(response, error.status || 503, {
     error: error.status ? error.message : "Cart service unavailable",

@@ -1,6 +1,21 @@
-const jwksUrl =
-  process.env.KEYCLOAK_JWKS_URL ||
-  "http://localhost:8180/realms/collector-shop/protocol/openid-connect/certs";
+function readHttpUrl(value, fallback, name) {
+  let url;
+  try {
+    url = new URL(value || fallback);
+  } catch {
+    throw new Error(`Invalid ${name}: URL is malformed`);
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error(`Invalid ${name}: expected an HTTP(S) URL without credentials`);
+  }
+  return url;
+}
+
+const jwksUrl = readHttpUrl(
+  process.env.KEYCLOAK_JWKS_URL,
+  "http://localhost:8180/realms/collector-shop/protocol/openid-connect/certs",
+  "KEYCLOAK_JWKS_URL",
+);
 const issuer =
   process.env.KEYCLOAK_ISSUER ||
   "http://localhost:8180/realms/collector-shop";
@@ -22,7 +37,10 @@ async function getSigningKeys(forceRefresh = false) {
 
   let response;
   try {
-    response = await fetch(jwksUrl, { signal: AbortSignal.timeout(3000) });
+    response = await fetch(jwksUrl, {
+      signal: AbortSignal.timeout(3000),
+      redirect: "error",
+    });
   } catch {
     throw new AuthenticationError("Identity provider unavailable", 503);
   }

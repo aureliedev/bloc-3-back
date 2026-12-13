@@ -41,11 +41,10 @@ test("maps malformed JSON bodies to a client error", async () => {
   assert.deepEqual(await malformedResponse.json(), { error: "Invalid JSON body" });
 });
 
-test("does not impose a request body size limit", async () => {
+test("rejects oversized request bodies", async () => {
   const largeJson = JSON.stringify("x".repeat(128 * 1024));
   const response = await postCart(largeJson);
-  assert.equal(response.status, 400);
-  assert.deepEqual(await response.json(), { error: "A valid itemId is required" });
+  assert.equal(response.status, 413);
 });
 
 test("parses valid JSON scalars before validating the cart payload", async () => {

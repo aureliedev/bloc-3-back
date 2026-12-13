@@ -32,11 +32,27 @@ function readAllowedOrigins(value) {
     .filter(Boolean);
 }
 
+function readServiceUrl(value, fallback, name) {
+  const rawValue = value || fallback;
+  let url;
+  try {
+    url = new URL(rawValue);
+  } catch {
+    throw new Error(`Invalid ${name}: URL is malformed`);
+  }
+
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error(`Invalid ${name}: expected an HTTP(S) URL without credentials`);
+  }
+
+  return url.origin;
+}
+
 function createConfiguration(environment = process.env) {
   return {
     port: readPort(environment.PORT),
-    catalogUrl: (environment.CATALOG_URL || "http://localhost:3001").replace(/\/+$/, ""),
-    cartUrl: (environment.CART_URL || "http://localhost:3002").replace(/\/+$/, ""),
+    catalogUrl: readServiceUrl(environment.CATALOG_URL, "http://localhost:3001", "CATALOG_URL"),
+    cartUrl: readServiceUrl(environment.CART_URL, "http://localhost:3002", "CART_URL"),
     allowedOrigins: readAllowedOrigins(environment.CORS_ORIGIN),
   };
 }
@@ -99,18 +115,25 @@ function createSwaggerPage() {
 
 function serveSwaggerAssets() {
   const assetsDirectory = swaggerUiDist.getAbsoluteFSPath();
+  const assets = new Map(
+    [...SWAGGER_ASSETS].map(([filename, contentType]) => [
+      filename,
+      {
+        contentType,
+        content: fs.readFileSync(path.resolve(assetsDirectory, filename)),
+      },
+    ]),
+  );
 
-  return (request, responseForRequest, pathname) => {
-    const filename = pathname.slice("/api/docs/".length);
-    const contentType = SWAGGER_ASSETS.get(filename);
-    if (!contentType) {
+  return (request, responseForRequest, filename) => {
+    const asset = assets.get(filename);
+    if (!asset) {
       sendJson(responseForRequest, 404, { error: "Swagger asset not found" });
       return;
     }
 
-    const content = fs.readFileSync(path.join(assetsDirectory, filename));
-    sendResponse(responseForRequest, 200, content, {
-      "Content-Type": contentType,
+    sendResponse(responseForRequest, 200, asset.content, {
+      "Content-Type": asset.contentType,
       "Cache-Control": "public, max-age=3600",
     });
   };
@@ -132,7 +155,7 @@ function createGatewayServer(environment = process.env) {
   const metricsHandler = createMetricsHandler(metricsRegistry);
   const swaggerAssetHandler = serveSwaggerAssets();
   const createServiceProxy = (target) =>
-    createProxyMiddleware({
+    createProxyMiddleware({ // NOSONAR - target is validated as an HTTP(S) origin in readServiceUrl
       target,
       changeOrigin: true,
       timeout: PROXY_TIMEOUT_MS,
@@ -172,9 +195,16 @@ function createGatewayServer(environment = process.env) {
     });
   });
 
-  app.get(/^\/api\/docs\/(.+)$/, (request, response) => {
-    const pathname = new URL(request.originalUrl, "http://localhost").pathname;
-    swaggerAssetHandler(request, response, pathname);
+  app.get("/api/docs/swagger-ui.css", (request, response) => {
+    swaggerAssetHandler(request, response, "swagger-ui.css");
+  });
+
+  app.get("/api/docs/swagger-ui-bundle.js", (request, response) => {
+    swaggerAssetHandler(request, response, "swagger-ui-bundle.js");
+  });
+
+  app.get("/api/docs/swagger-ui-standalone-preset.js", (request, response) => {
+    swaggerAssetHandler(request, response, "swagger-ui-standalone-preset.js");
   });
 
   app.get("/api/openapi.json", (request, response) => {

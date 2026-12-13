@@ -108,3 +108,16 @@ test("does not parse request bodies in the gateway", async () => {
   assert.deepEqual(await response.json(), { forwarded: true });
   assert.equal(forwardedRequest.body, "{");
 });
+
+test("rejects Swagger asset paths outside the allowlist", async () => {
+  const response = await fetch(`${baseUrl}/api/docs/..%2Fpackage.json`);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "Route not found" });
+});
+
+test("rejects unsafe service URL configuration", () => {
+  assert.throws(
+    () => createGatewayServer({ CATALOG_URL: "file:///tmp/catalog" }),
+    /Invalid CATALOG_URL/,
+  );
+});

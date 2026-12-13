@@ -57,7 +57,7 @@ app.put('/api/items/:itemId/price', async (request, response) => {
   }
 
   const price = new URL(request.originalUrl, 'http://localhost').searchParams.get('price');
-  const newPrice = price === null ? NaN : Number(price);
+  const newPrice = price === null ? Number.NaN : Number(price);
   if (
     price === null ||
     price.trim() === '' ||
