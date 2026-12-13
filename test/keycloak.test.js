@@ -1,8 +1,6 @@
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const http = require("node:http");
-const { after, before, test } = require("node:test");
-
 const server = http.createServer((request, response) => {
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end(JSON.stringify({ keys: [publicJwk] }));
@@ -19,7 +17,7 @@ let authenticateAdmin;
 let AuthenticationError;
 let issuer;
 
-before(async () => {
+beforeAll(async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   issuer = "http://identity.test/realms/test";
@@ -29,7 +27,7 @@ before(async () => {
   ({ authenticate, authenticateAdmin, AuthenticationError } = require("../src/keycloak"));
 });
 
-after(async () => {
+afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
@@ -56,6 +54,8 @@ function createToken(claimOverrides = {}, signingKey = keyPair.privateKey) {
 function requestWithToken(token) {
   return { headers: { authorization: `Bearer ${token}` } };
 }
+
+const isAuthenticationError = (error) => error instanceof AuthenticationError;
 
 test("accepts a valid Keycloak bearer token and returns its subject", async () => {
   assert.equal(await authenticate(requestWithToken(createToken())), "test-user");
@@ -84,24 +84,24 @@ test("rejects a token with an invalid signature", async () => {
         `${header}.${claims}.${signature.toString("base64url")}`,
       ),
     ),
-    AuthenticationError,
+    isAuthenticationError,
   );
 });
 
 test("rejects a token with the wrong issuer or audience", async () => {
   await assert.rejects(
     authenticate(requestWithToken(createToken({ iss: "http://other.test" }))),
-    AuthenticationError,
+    isAuthenticationError,
   );
   await assert.rejects(
     authenticate(requestWithToken(createToken({ aud: "other-api" }))),
-    AuthenticationError,
+    isAuthenticationError,
   );
 });
 
 test("rejects a missing bearer token", async () => {
   await assert.rejects(
     authenticate({ headers: {} }),
-    AuthenticationError,
+    isAuthenticationError,
   );
 });

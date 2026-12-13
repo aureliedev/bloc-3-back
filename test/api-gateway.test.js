@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const { once } = require("node:events");
-const { after, before, test } = require("node:test");
 const { createGatewayServer } = require("../src/api-gateway");
 
 let server;
@@ -9,7 +8,7 @@ let catalogServer;
 let baseUrl;
 let forwardedRequest;
 
-before(async () => {
+beforeAll(async () => {
   catalogServer = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -37,7 +36,7 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
-after(async () => {
+afterAll(async () => {
   await new Promise((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
@@ -49,7 +48,7 @@ after(async () => {
 test("serves the gateway health route", async () => {
   const response = await fetch(`${baseUrl}/api/health`);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: "ok" });
+  expect(await response.json()).toEqual({ status: "ok" });
 });
 
 test("redirects API docs to the Swagger UI route", async () => {
@@ -70,7 +69,7 @@ test("handles preflight requests with the configured CORS origin", async () => {
 test("returns JSON not-found errors for unmatched gateway routes", async () => {
   const response = await fetch(`${baseUrl}/unknown`);
   assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), { error: "Route not found" });
+  expect(await response.json()).toEqual({ error: "Route not found" });
 });
 
 test("streams JSON bodies through the gateway unchanged", async () => {
@@ -86,8 +85,8 @@ test("streams JSON bodies through the gateway unchanged", async () => {
   });
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { forwarded: true });
-  assert.deepEqual(forwardedRequest, {
+  expect(await response.json()).toEqual({ forwarded: true });
+  expect(forwardedRequest).toEqual({
     method: "POST",
     url: "/api/items?source=test",
     contentType: "application/json",
@@ -105,14 +104,14 @@ test("does not parse request bodies in the gateway", async () => {
   });
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { forwarded: true });
+  expect(await response.json()).toEqual({ forwarded: true });
   assert.equal(forwardedRequest.body, "{");
 });
 
 test("rejects Swagger asset paths outside the allowlist", async () => {
   const response = await fetch(`${baseUrl}/api/docs/..%2Fpackage.json`);
   assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), { error: "Route not found" });
+  expect(await response.json()).toEqual({ error: "Route not found" });
 });
 
 test("rejects unsafe service URL configuration", () => {

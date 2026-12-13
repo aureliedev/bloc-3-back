@@ -9,8 +9,7 @@
     "start:catalog": "node src/catalog-service.js",
     "start:cart": "node src/cart-service.js",
     "check": "node -e \"for (const file of require('node:fs').readdirSync('src').filter(file => file.endsWith('.js'))) require('node:child_process').execFileSync(process.execPath, ['--check', 'src/' + file], { stdio: 'inherit' })\"",
-    "test": "node --test test/*.test.js",
-    "test:coverage": "npx --yes c8@12.0.0 --reporter=lcov --reporter=text npm test",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "sonar": "npx --yes @sonar/scan@5.1.0"
   },
   "engines": {
@@ -24,5 +23,8 @@
     "pg": "^8.23.1",
     "prom-client": "^15.1.3",
     "swagger-ui-dist": "^5.36.0"
+  },
+  "devDependencies": {
+    "jest": "30.5.2"
   }
 }

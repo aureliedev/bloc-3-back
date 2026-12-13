@@ -1,5 +1,4 @@
 const assert = require("node:assert/strict");
-const { test } = require("node:test");
 const { createPriceEventPublisher, topic } = require("../src/price-events");
 
 test("publishes price changes with the item as Kafka message key", async () => {
@@ -17,7 +16,7 @@ test("publishes price changes with the item as Kafka message key", async () => {
 
   await publisher.publish(event);
 
-  assert.deepEqual(calls, [
+  expect(calls).toEqual([
     "connect",
     {
       topic,
