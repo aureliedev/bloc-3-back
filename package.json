@@ -10,6 +10,7 @@
     "start:cart": "node src/cart-service.js",
     "check": "node -e \"for (const file of require('node:fs').readdirSync('src').filter(file => file.endsWith('.js'))) require('node:child_process').execFileSync(process.execPath, ['--check', 'src/' + file], { stdio: 'inherit' })\"",
     "test": "node --test test/*.test.js",
+    "test:coverage": "npx --yes c8@12.0.0 --reporter=lcov --reporter=text npm test",
     "sonar": "npx --yes @sonar/scan@5.1.0"
   },
   "engines": {

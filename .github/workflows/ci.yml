@@ -31,7 +31,14 @@ jobs:
         run: npm run check
 
       - name: Run tests
-        run: npm test
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
 
       - name: Build Docker image
         run: docker build --tag collector-shop-api:${{ github.sha }} .
@@ -61,6 +68,13 @@ jobs:
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Download coverage report
+        if: steps.sonar-config.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: test-coverage
+          path: coverage
 
       - name: Set up Node.js for SonarScanner
         if: steps.sonar-config.outputs.enabled == 'true'
