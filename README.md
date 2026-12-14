@@ -23,16 +23,119 @@ Les services catalogue et panier ne sont pas exposes directement sur la machine 
 | POST | `/api/cart` | Ajoute `{ "itemId": 1 }` (jeton requis) |
 | DELETE | `/api/cart/:lineId` | Supprime une ligne du panier (jeton requis) |
 | DELETE | `/api/cart` | Vide le panier (jeton requis) |
+| PUT | `/api/items/:id/price?price=<nombre>` | Modifie le prix d'un item (role `admin` requis) |
 
 ## Metriques Prometheus
 
-Prometheus, Grafana, Loki et Promtail sont integres au meme Docker Compose. Prometheus scrape les metriques de processus et HTTP des services `gateway`, `catalog` et `cart`, ainsi que les compteurs d'evenements Kafka du `price-event-worker`. Grafana provisionne les sources Prometheus/Loki et le dashboard API. Promtail collecte les logs Docker et les envoie a Loki.
+La stack integre Prometheus, Grafana, Loki et Promtail dans `docker-compose.yml`.
 
-Les interfaces locales sont Prometheus sur `http://localhost:9090`, Grafana sur `http://localhost:3100` et Loki sur `http://localhost:3101`. Les identifiants Grafana sont `GF_SECURITY_ADMIN_USER` et `GF_SECURITY_ADMIN_PASSWORD` du fichier `.env` (valeurs de developpement dans `.env.example`). Ces ports sont lies a `127.0.0.1`; Grafana communique aussi avec Prometheus et Loki sur le reseau Compose.
+- **Prometheus** collecte les metriques toutes les 15 secondes.
+- **Grafana** affiche les metriques Prometheus et les logs Loki dans un dashboard provisionne.
+- **Loki** conserve les logs collectes.
+- **Promtail** decouvre les conteneurs Docker, ajoute les labels `container`, `service` et `project`, puis envoie leurs sorties stdout/stderr a Loki.
 
-Pour generer du trafic de test sur la passerelle, le catalogue, le panier et le worker Kafka, demarrer d'abord la stack avec `docker compose --env-file .env up -d`. Sous PowerShell, lancer `.\scripts\simulate-monitoring-traffic.ps1`; sous Bash, lancer `./scripts/simulate-monitoring-traffic.sh [count] [interval-seconds]`. Les valeurs par defaut sont 20 cycles et 2 secondes entre les cycles. Chaque cycle met a jour deux fois le prix de l'item 1 via le service catalogue, ce qui publie deux evenements Kafka : un prix est signale comme fraude et l'autre ne l'est pas.
+### Interfaces locales
 
-Les routes `/metrics` ne sont pas authentifiees et ne doivent pas etre exposees directement a Internet. Promtail monte `/var/run/docker.sock` pour decouvrir les conteneurs; ce socket donne un acces privilegie au daemon Docker et doit etre reserve a un environnement de confiance.
+| Service | URL locale | Configuration |
+| ------- | ---------- | ------------- |
+| Prometheus | http://localhost:9090 | Regles de scraping dans `monitoring/prometheus.yml` |
+| Grafana | http://localhost:3100 | Identifiants `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD` |
+| Loki | http://localhost:3101 | Stocke les logs envoyes par Promtail |
+
+Les trois ports sont lies a `127.0.0.1`. Ils ne sont pas directement accessibles depuis toute autre interface reseau. Grafana, Prometheus, Loki et Promtail communiquent sur le reseau Docker Compose.
+
+### Sources scrapees
+
+Prometheus utilise `/metrics` sur chaque endpoint suivant :
+
+| Job | Cible Compose | Contenu |
+| --- | ------------- | ------- |
+| `gateway` | `gateway:3000/metrics` | Metriques HTTP et metriques par defaut du processus Node.js |
+| `catalog` | `catalog:3001/metrics` | Metriques HTTP et metriques par defaut du processus Node.js |
+| `cart` | `cart:3002/metrics` | Metriques HTTP et metriques par defaut du processus Node.js |
+| `price-event-worker` | `price-event-worker:3003/metrics` | Compteurs Kafka du worker et metriques par defaut du processus Node.js |
+| `prometheus` | `prometheus:9090` | Sante et metriques internes de Prometheus |
+
+La passerelle, le catalogue et le panier enregistrent notamment :
+
+- `http_requests_total{service,method,status}` : nombre de requetes completees ;
+- `http_request_duration_seconds` : histogramme de duree des requetes ;
+- `process_resident_memory_bytes` : memoire residente du processus ;
+- les metriques par defaut de `prom-client`, notamment CPU, uptime et event loop.
+
+La route `/metrics` est exclue du compteur HTTP. La route n'est pas authentifiee, mais elle reste accessible uniquement depuis le reseau Docker ou via les ports locaux reserves aux outils de supervision.
+
+Le worker Kafka expose :
+
+- `price_events_processed_total` : nombre d'evenements Kafka traites ;
+- `price_events_flagged_total` : nombre d'evenements signales pour revue antifraude ;
+- les metriques par defaut du processus Node.js.
+
+Un evenement est signale quand le nouveau prix est superieur ou egal a 125 % de l'ancien prix. Le passage d'un prix nul vers un prix positif est egalement signale par le catalogue/worker.
+
+### Dashboard Grafana provisionne
+
+Le dashboard **Collector.shop - API overview** est charge automatiquement depuis `monitoring/grafana/dashboards/api-overview.json`. Il contient :
+
+- requetes HTTP par seconde, regroupees par service ;
+- latence HTTP p95 par service ;
+- nombre d'erreurs HTTP 5xx par seconde ;
+- memoire residente des processus ;
+- repartition des requetes par code HTTP ;
+- nombre d'evenements Kafka traites ;
+- nombre d'evenements Kafka signales pour fraude.
+
+La periode affichée par defaut est la derniere heure et l'actualisation est de 30 secondes. Les sources Prometheus (`uid: prometheus`) et Loki (`uid: loki`) sont provisionnees automatiquement depuis `monitoring/grafana/provisioning/datasources/datasources.yml`.
+
+Pour consulter les logs, ouvrir Grafana puis **Explore**, selectionner Loki et utiliser par exemple :
+
+```logql
+{service="gateway"}
+{service="catalog"}
+{service="cart"}
+{service="price-event-worker"}
+{project="bloc-3-back"}
+{service="price-event-worker"} |= "Flag item"
+```
+
+Les labels sont derives des metadonnees Docker Compose. Promtail monte `/var/run/docker.sock` pour la decouverte des conteneurs; ce socket donne un acces privilegie au daemon Docker et doit etre reserve a un environnement de confiance.
+
+### Generer du trafic de monitoring
+
+Demarrer les services requis, puis lancer le script adapte depuis le dossier `bloc-3-back` :
+
+```bash
+docker compose --env-file .env up -d
+```
+
+Sous PowerShell :
+
+```powershell
+.\scripts\simulate-monitoring-traffic.ps1
+.\scripts\simulate-monitoring-traffic.ps1 -Count 100 -IntervalSeconds 1
+```
+
+Sous Bash :
+
+```bash
+./scripts/simulate-monitoring-traffic.sh
+./scripts/simulate-monitoring-traffic.sh 100 1
+```
+
+Les arguments sont le nombre de cycles et l'intervalle en secondes. Les valeurs par defaut sont 20 cycles et 2 secondes. Chaque cycle appelle la passerelle, le catalogue, le panier et le worker, puis met deux fois a jour le prix de l'item 1 afin de produire des evenements Kafka. Les scripts verifient que Docker et les services requis sont disponibles avant d'executer les requetes.
+
+### Constantes utiles
+
+```promql
+sum by (service) (rate(http_requests_total[1m]))
+histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m])))
+sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
+process_resident_memory_bytes / 1024 / 1024
+sum(rate(price_events_processed_total[1m]))
+sum(rate(price_events_flagged_total[1m]))
+```
+
+Dans Prometheus, l'interface **Status > Targets** permet de verifier que les cinq jobs sont `UP`. Le volume Docker `prometheus_data` conserve les donnees selon la duree `${PROMETHEUS_RETENTION}` (`15d` dans `.env.example`) et les volumes `grafana_data` / `loki_data` conservent respectivement les donnees Grafana et Loki.
 
 ## Swagger / OpenAPI
 
@@ -43,13 +146,42 @@ Les operations du panier necessitent un jeton d'acces Keycloak. Dans Swagger UI,
 
 ## Demarrage
 
-Copier `.env.example` vers `.env`, puis lancer les services et leurs trois bases isolees. Le fichier `.env` est obligatoire : Compose echoue si le fichier ou une variable requise manque. Les valeurs de `.env.example` sont pour le developpement ; remplacez les mots de passe avant tout deploiement :
+Copier `.env.example` vers `.env`, puis lancer les services et leurs bases isolees. Le fichier `.env` est obligatoire : Compose echoue si le fichier ou une variable requise manque.
 
 ```bash
-docker compose --env-file .env up --build
+cp .env.example .env
+docker compose --env-file .env up --build -d
 ```
 
+### Variables d'environnement
+
+| Variable | Usage |
+| -------- | ----- |
+| `CORS_ORIGIN` | Origines autorisees par la passerelle |
+| `CATALOG_DB_PASSWORD` | Mot de passe PostgreSQL du catalogue |
+| `CART_DB_PASSWORD` | Mot de passe PostgreSQL du panier |
+| `KEYCLOAK_DB_PASSWORD` | Mot de passe PostgreSQL de Keycloak |
+| `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` | Compte administrateur Keycloak |
+| `KEYCLOAK_USER_PASSWORD` | Mot de passe du compte de demonstration `user` |
+| `KEYCLOAK_ADMIN_ACCOUNT_PASSWORD` | Mot de passe du compte de demonstration `admin` |
+| `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD` | Compte administrateur Grafana |
+| `PROMETHEUS_RETENTION` | Duree de retention des donnees Prometheus |
+
+Les valeurs de `.env.example` sont reserves au developpement. Remplacez tous les mots de passe avant tout deploiement.
+
 Le front utilise `VITE_API_URL=http://localhost:3000` et Keycloak `http://localhost:8180`. Le catalogue, le panier et Keycloak ont chacun leur base PostgreSQL et leur volume, disponibles localement sur les ports `5433`, `5434` et `5435`. Kafka fonctionne en mode KRaft sur un seul broker de developpement (`localhost:9092`); Compose cree le topic `collector.item-price-changed` avant de demarrer le catalogue et le worker, qui communiquent avec le broker via le reseau Docker. Les schemas applicatifs (`database/catalog.sql`, `database/cart.sql`) restent propres a chaque service.
+
+Commandes Compose utiles :
+
+```bash
+docker compose --env-file .env ps
+docker compose --env-file .env logs -f gateway catalog cart price-event-worker
+docker compose --env-file .env restart prometheus grafana loki promtail
+docker compose --env-file .env down
+docker compose --env-file .env down --volumes
+```
+
+`docker compose down --volumes` supprime egalement toutes les donnees applicatives, Kafka, Prometheus, Grafana, Loki et les bases PostgreSQL. Utiliser cette commande uniquement pour repartir d'une installation vierge.
 
 Verification syntaxique :
 
@@ -148,8 +280,3 @@ Remove-Item Env:SONAR_HOST_URL, Env:SONAR_TOKEN, Env:SONAR_SCANNER_JSON_PARAMS
 ```
 
 - L'analyse locale utilise SonarScanner CLI installe sur votre machine et votre instance `http://localhost:9000`, avec un token local distinct. Les runners GitHub ne peuvent pas acceder a ce serveur local.
-
-## TODO
-
-- Change dependencies
-- Change Prometheus client
