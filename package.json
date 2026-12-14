@@ -10,14 +10,15 @@
     "start:cart": "node src/cart-service.js",
     "check": "node -e \"for (const file of require('node:fs').readdirSync('src').filter(file => file.endsWith('.js'))) require('node:child_process').execFileSync(process.execPath, ['--check', 'src/' + file], { stdio: 'inherit' })\"",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
+    "test:api": "node scripts/test-api-crud.js",
     "sonar": "npx --yes @sonar/scan@5.1.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^22.15.0 || ^24.0.0 || >=26.0.0"
   },
   "dependencies": {
     "express": "^5.3.0",
-    "http-proxy-middleware": "^3.0.11",
+    "http-proxy-middleware": "^4.2.2",
     "jose": "^6.3.1",
     "kafkajs": "^2.2.4",
     "pg": "^8.23.1",

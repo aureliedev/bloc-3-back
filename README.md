@@ -124,6 +124,25 @@ Sous Bash :
 
 Les arguments sont le nombre de cycles et l'intervalle en secondes. Les valeurs par defaut sont 20 cycles et 2 secondes. Chaque cycle appelle la passerelle, le catalogue, le panier et le worker, puis met deux fois a jour le prix de l'item 1 afin de produire des evenements Kafka. Les scripts verifient que Docker et les services requis sont disponibles avant d'executer les requetes.
 
+### Tester les operations CRUD de l'API
+
+Le script `scripts/test-api-crud.js` verifie les lectures catalogue, la mise a jour de prix protegee par le role `admin`, ainsi que la creation, lecture et suppression des lignes de panier via la passerelle. Les jetons Keycloak sont facultatifs : sans `CRUD_USER_TOKEN`, les tests CRUD du panier et le test du refus pour un non-admin sont signales comme ignores; sans `CRUD_ADMIN_TOKEN`, le test de modification de prix est ignore. Les tests publics et la verification de refus d'acces au panier sans jeton continuent de s'executer. Le client public n'autorisant pas le flux mot de passe, connectez-vous au front avec chaque compte et copiez le jeton Bearer d'une requete authentifiee depuis l'onglet **Network** des outils de developpement du navigateur. Le script ne journalise pas ces jetons.
+
+Utilisez un compte membre de test dont le panier est vide : le script refuse de continuer si le panier contient deja des lignes, puis le vide pour tester la suppression de tout le panier. Il modifie temporairement le prix du premier article puis le restaure; ces deux modifications peuvent publier des evenements Kafka.
+
+Sous PowerShell :
+
+```powershell
+$secureUserToken = Read-Host "Jeton d'acces membre" -AsSecureString
+$env:CRUD_USER_TOKEN = [System.Net.NetworkCredential]::new("", $secureUserToken).Password
+$secureAdminToken = Read-Host "Jeton d'acces administrateur" -AsSecureString
+$env:CRUD_ADMIN_TOKEN = [System.Net.NetworkCredential]::new("", $secureAdminToken).Password
+npm run test:api
+Remove-Item Env:CRUD_USER_TOKEN, Env:CRUD_ADMIN_TOKEN
+```
+
+Le service catalogue ne propose pas de routes de creation ou de suppression d'articles, et le panier ne propose pas de mise a jour d'une ligne. Le script teste les operations correspondantes effectivement exposees par l'API. Il peut cibler une autre passerelle avec `API_BASE_URL`.
+
 ### Constantes utiles
 
 ```promql

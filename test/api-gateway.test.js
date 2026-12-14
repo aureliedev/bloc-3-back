@@ -27,7 +27,7 @@ beforeAll(async () => {
   await once(catalogServer, "listening");
 
   const catalogUrl = `http://127.0.0.1:${catalogServer.address().port}`;
-  ({ server } = createGatewayServer({
+  ({ server } = await createGatewayServer({
     CORS_ORIGIN: "https://shop.test",
     CATALOG_URL: catalogUrl,
   }));
@@ -114,8 +114,8 @@ test("rejects Swagger asset paths outside the allowlist", async () => {
   expect(await response.json()).toEqual({ error: "Route not found" });
 });
 
-test("rejects unsafe service URL configuration", () => {
-  assert.throws(
+test("rejects unsafe service URL configuration", async () => {
+  await assert.rejects(
     () => createGatewayServer({ CATALOG_URL: "file:///tmp/catalog" }),
     /Invalid CATALOG_URL/,
   );

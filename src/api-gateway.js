@@ -4,7 +4,6 @@ const http = require("node:http");
 const path = require("node:path");
 const promClient = require("prom-client");
 const swaggerUiDist = require("swagger-ui-dist");
-const { createProxyMiddleware } = require("http-proxy-middleware");
 
 const { authenticate, authenticateAdmin, AuthenticationError } = require("./keycloak");
 const { createHttpMetrics, sendPrometheusMetrics } = require("./http-metrics");
@@ -143,8 +142,9 @@ function createMetricsHandler(metricsRegistry) {
   return async (request, response) => sendPrometheusMetrics(response, metricsRegistry);
 }
 
-function createGatewayServer(environment = process.env) {
+async function createGatewayServer(environment = process.env) {
   const configuration = createConfiguration(environment);
+  const { createProxyMiddleware } = await import("http-proxy-middleware");
   const metricsRegistry = new promClient.Registry();
   promClient.collectDefaultMetrics({ register: metricsRegistry });
   const app = express();
@@ -266,10 +266,16 @@ function createGatewayServer(environment = process.env) {
 }
 
 if (require.main === module) {
-  const { server, configuration } = createGatewayServer();
-  server.listen(configuration.port, () => {
-    console.log(`API gateway listening on port ${configuration.port}`);
-  });
+  createGatewayServer()
+    .then(({ server, configuration }) => {
+      server.listen(configuration.port, () => {
+        console.log(`API gateway listening on port ${configuration.port}`);
+      });
+    })
+    .catch((error) => {
+      console.error("API gateway failed to start:", error);
+      process.exitCode = 1;
+    });
 }
 
 module.exports = {
