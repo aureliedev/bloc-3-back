@@ -1,7 +1,8 @@
 FROM node:26-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 COPY src ./src
-EXPOSE 3000 3001 3002
+USER node
+EXPOSE 3000
 CMD ["node", "src/api-gateway.js"]
