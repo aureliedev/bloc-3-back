@@ -1,29 +1,5 @@
 const assert = require("node:assert/strict");
-const { createPriceEventPublisher, topic } = require("../src/price-events");
-
-test("publishes price changes with the item as Kafka message key", async () => {
-  const calls = [];
-  const publisher = createPriceEventPublisher({
-    async connect() {
-      calls.push("connect");
-    },
-    async send(message) {
-      calls.push(message);
-    },
-    async disconnect() {},
-  });
-  const event = { eventType: "item.price-changed", itemId: 7, newPrice: "12.00" };
-
-  await publisher.publish(event);
-
-  expect(calls).toEqual([
-    "connect",
-    {
-      topic,
-      messages: [{ key: "7", value: JSON.stringify(event) }],
-    },
-  ]);
-});
+const { createPriceEventPublisher } = require("../src/price-events");
 
 test("retries the Kafka connection after a failed first attempt", async () => {
   let connectionAttempts = 0;

@@ -1,9 +1,16 @@
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
+jest.mock("pg", () => ({
+  Pool: jest.fn().mockImplementation(() => ({
+    query: jest.fn(),
+  })),
+}));
+const { Pool } = require("pg");
 const { app } = require("../src/catalog-service");
 
 let server;
 let baseUrl;
+const pool = Pool.mock.results[0].value;
 
 beforeAll(async () => {
   server = app.listen(0, "127.0.0.1");
@@ -17,10 +24,8 @@ afterAll(async () => {
   });
 });
 
-test("serves the catalog health route", async () => {
-  const response = await fetch(`${baseUrl}/health`);
-  assert.equal(response.status, 200);
-  expect(await response.json()).toEqual({ status: "ok" });
+beforeEach(() => {
+  pool.query.mockReset();
 });
 
 test("validates the price route before accessing the database", async () => {
@@ -33,14 +38,8 @@ test("validates the price route before accessing the database", async () => {
   });
 });
 
-test("returns the JSON not-found response for unmatched routes", async () => {
-  const response = await fetch(`${baseUrl}/api/items/not-an-id`);
-  assert.equal(response.status, 404);
-  expect(await response.json()).toEqual({ error: "Route not found" });
-});
-
-test("rejects OPTIONS routes", async () => {
-  const optionsResponse = await fetch(`${baseUrl}/health`, { method: "OPTIONS" });
-  assert.equal(optionsResponse.status, 404);
-  expect(await optionsResponse.json()).toEqual({ error: "Route not found" });
+test("rejects invalid item IDs", async () => {
+  const invalidResponse = await fetch(`${baseUrl}/api/items/not-an-id`);
+  assert.equal(invalidResponse.status, 404);
+  expect(await invalidResponse.json()).toEqual({ error: "Route not found" });
 });

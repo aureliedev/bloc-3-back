@@ -209,6 +209,21 @@ npm run check
 npm test
 ```
 
+### Tests d'integration et end-to-end
+
+Les tests unitaires `npm test` utilisent des doubles pour les bases de donnees. Les suites d'integration et end-to-end utilisent deux bases PostgreSQL de test et un broker Kafka dedie; elles ne touchent pas aux bases de developpement de la stack principale. La suite end-to-end demarre un endpoint JWKS local et signe des jetons de test au lieu de lancer Keycloak.
+
+Demarrer les bases dediees avec Docker Compose, puis lancer les deux suites :
+
+```bash
+docker compose -f docker-compose.integration.yml up -d --wait
+npm run test:integration
+npm run test:e2e
+docker compose -f docker-compose.integration.yml down
+```
+
+Les tests utilisent les ports `15433`, `15434` et `19092`, et exigent les bases `collector_catalog_test` et `collector_cart_test`. Ils reutilisent les schemas et les donnees de depart de `database/`; ils suppriment uniquement les lignes des comptes de test et restaurent le prix d'origine de l'article 1 pendant le nettoyage. Ne configurez pas ces suites pour pointer vers des bases de donnees contenant des donnees reelles. L'E2E couvre aussi la publication et le traitement d'un evenement Kafka lors d'une hausse de prix. GitHub Actions execute ces suites avec des conteneurs ephemeres.
+
 Pour lancer un processus Node individuellement hors Docker, utiliser `npm run start:gateway`, `npm run start:catalog` ou `npm run start:cart` et renseigner les variables de connexion correspondantes.
 
 ## Keycloak (authentification)

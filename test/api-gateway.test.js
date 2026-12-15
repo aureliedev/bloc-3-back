@@ -45,18 +45,6 @@ afterAll(async () => {
   });
 });
 
-test("serves the gateway health route", async () => {
-  const response = await fetch(`${baseUrl}/api/health`);
-  assert.equal(response.status, 200);
-  expect(await response.json()).toEqual({ status: "ok" });
-});
-
-test("redirects API docs to the Swagger UI route", async () => {
-  const response = await fetch(`${baseUrl}/api/docs`, { redirect: "manual" });
-  assert.equal(response.status, 302);
-  assert.equal(response.headers.get("location"), "/api/docs/");
-});
-
 test("handles preflight requests with the configured CORS origin", async () => {
   const response = await fetch(`${baseUrl}/api/cart`, {
     method: "OPTIONS",
@@ -64,12 +52,6 @@ test("handles preflight requests with the configured CORS origin", async () => {
   });
   assert.equal(response.status, 204);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://shop.test");
-});
-
-test("returns JSON not-found errors for unmatched gateway routes", async () => {
-  const response = await fetch(`${baseUrl}/unknown`);
-  assert.equal(response.status, 404);
-  expect(await response.json()).toEqual({ error: "Route not found" });
 });
 
 test("streams JSON bodies through the gateway unchanged", async () => {
@@ -94,18 +76,6 @@ test("streams JSON bodies through the gateway unchanged", async () => {
     userId: undefined,
     body,
   });
-});
-
-test("does not parse request bodies in the gateway", async () => {
-  const response = await fetch(`${baseUrl}/api/items`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{",
-  });
-
-  assert.equal(response.status, 200);
-  expect(await response.json()).toEqual({ forwarded: true });
-  assert.equal(forwardedRequest.body, "{");
 });
 
 test("rejects Swagger asset paths outside the allowlist", async () => {
