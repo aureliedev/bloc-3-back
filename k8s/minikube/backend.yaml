@@ -1,0 +1,358 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+spec:
+  selector:
+    app.kubernetes.io/name: gateway
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gateway
+    spec:
+      containers:
+        - name: gateway
+          image: collector-shop-backend:dev
+          imagePullPolicy: Never
+          command:
+            - node
+            - src/api-gateway.js
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: CORS_ORIGIN
+              valueFrom:
+                secretKeyRef:
+                  name: collector-shop-secrets
+                  key: CORS_ORIGIN
+            - name: CATALOG_URL
+              value: http://catalog:3001
+            - name: CART_URL
+              value: http://cart:3002
+            - name: KEYCLOAK_JWKS_URL
+              value: http://keycloak:8080/realms/collector-shop/protocol/openid-connect/certs
+            - name: KEYCLOAK_ISSUER
+              value: http://localhost:8180/realms/collector-shop
+            - name: KEYCLOAK_AUDIENCE
+              value: collector-api
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog
+spec:
+  selector:
+    app.kubernetes.io/name: catalog
+  ports:
+    - name: http
+      port: 3001
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: catalog
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: catalog
+    spec:
+      initContainers:
+        - name: wait-for-database
+          image: postgres:16-alpine
+          env:
+            - name: PGHOST
+              value: catalog-db
+            - name: PGUSER
+              value: catalog
+            - name: PGDATABASE
+              value: collector_catalog
+          command:
+            - sh
+            - -ec
+            - until pg_isready -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE"; do sleep 2; done
+        - name: wait-for-kafka-topic
+          image: apache/kafka:4.0.0
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              attempts=0
+              while [ "$attempts" -lt 120 ]; do
+                if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list 2>/dev/null | grep -Fxq collector.item-price-changed; then
+                  exit 0
+                fi
+                attempts=$((attempts + 1))
+                sleep 2
+              done
+              echo "Kafka topic collector.item-price-changed was not created" >&2
+              exit 1
+      containers:
+        - name: catalog
+          image: collector-shop-backend:dev
+          imagePullPolicy: Never
+          command:
+            - node
+            - src/catalog-service.js
+          ports:
+            - name: http
+              containerPort: 3001
+          env:
+            - name: PORT
+              value: "3001"
+            - name: DB_HOST
+              value: catalog-db
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_USER
+              value: catalog
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: collector-shop-secrets
+                  key: CATALOG_DB_PASSWORD
+            - name: DB_NAME
+              value: collector_catalog
+            - name: KAFKA_BROKERS
+              value: kafka:9092
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cart
+spec:
+  selector:
+    app.kubernetes.io/name: cart
+  ports:
+    - name: http
+      port: 3002
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cart
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cart
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cart
+    spec:
+      initContainers:
+        - name: wait-for-database
+          image: postgres:16-alpine
+          env:
+            - name: PGHOST
+              value: cart-db
+            - name: PGUSER
+              value: cart
+            - name: PGDATABASE
+              value: collector_cart
+          command:
+            - sh
+            - -ec
+            - until pg_isready -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE"; do sleep 2; done
+      containers:
+        - name: cart
+          image: collector-shop-backend:dev
+          imagePullPolicy: Never
+          command:
+            - node
+            - src/cart-service.js
+          ports:
+            - name: http
+              containerPort: 3002
+          env:
+            - name: PORT
+              value: "3002"
+            - name: DB_HOST
+              value: cart-db
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_USER
+              value: cart
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: collector-shop-secrets
+                  key: CART_DB_PASSWORD
+            - name: DB_NAME
+              value: collector_cart
+            - name: CATALOG_URL
+              value: http://catalog:3001
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: price-event-worker
+spec:
+  selector:
+    app.kubernetes.io/name: price-event-worker
+  ports:
+    - name: http
+      port: 3003
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: price-event-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: price-event-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: price-event-worker
+    spec:
+      initContainers:
+        - name: wait-for-kafka-topic
+          image: apache/kafka:4.0.0
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              attempts=0
+              while [ "$attempts" -lt 120 ]; do
+                if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list 2>/dev/null | grep -Fxq collector.item-price-changed; then
+                  exit 0
+                fi
+                attempts=$((attempts + 1))
+                sleep 2
+              done
+              echo "Kafka topic collector.item-price-changed was not created" >&2
+              exit 1
+      containers:
+        - name: worker
+          image: collector-shop-backend:dev
+          imagePullPolicy: Never
+          command:
+            - node
+            - src/price-event-worker.js
+          ports:
+            - name: http
+              containerPort: 3003
+          env:
+            - name: KAFKA_BROKERS
+              value: kafka:9092
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6

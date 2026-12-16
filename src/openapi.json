@@ -3,7 +3,7 @@
   "info": {
     "title": "Collector.shop API",
     "version": "1.0.0",
-    "description": "Public catalog and authenticated cart endpoints exposed by the API gateway."
+    "description": "Public catalog, administrator price changes, and authenticated cart endpoints exposed by the API gateway."
   },
   "servers": [
     {
@@ -17,6 +17,9 @@
     },
     {
       "name": "Items"
+    },
+    {
+      "name": "Administration"
     },
     {
       "name": "Cart"
@@ -91,6 +94,69 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/items/{id}/price": {
+      "put": {
+        "tags": ["Administration"],
+        "summary": "Change an item's price",
+        "description": "Updates the catalog price and publishes an item.price-changed event to Kafka. Requires the Keycloak admin realm role.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Numeric item ID",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "price",
+            "in": "query",
+            "required": true,
+            "description": "New non-negative price, with at most two decimals",
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "multipleOf": 0.01,
+              "example": 175
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Price updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The user does not have the admin realm role"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"

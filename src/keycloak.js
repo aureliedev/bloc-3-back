@@ -1,8 +1,21 @@
-const crypto = require("node:crypto");
+function readHttpUrl(value, fallback, name) {
+  let url;
+  try {
+    url = new URL(value || fallback);
+  } catch {
+    throw new Error(`Invalid ${name}: URL is malformed`);
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error(`Invalid ${name}: expected an HTTP(S) URL without credentials`);
+  }
+  return url;
+}
 
-const jwksUrl =
-  process.env.KEYCLOAK_JWKS_URL ||
-  "http://localhost:8180/realms/collector-shop/protocol/openid-connect/certs";
+const jwksUrl = readHttpUrl(
+  process.env.KEYCLOAK_JWKS_URL,
+  "http://localhost:8180/realms/collector-shop/protocol/openid-connect/certs",
+  "KEYCLOAK_JWKS_URL",
+);
 const issuer =
   process.env.KEYCLOAK_ISSUER ||
   "http://localhost:8180/realms/collector-shop";
@@ -24,7 +37,10 @@ async function getSigningKeys(forceRefresh = false) {
 
   let response;
   try {
-    response = await fetch(jwksUrl, { signal: AbortSignal.timeout(3000) });
+    response = await fetch(jwksUrl, {
+      signal: AbortSignal.timeout(3000),
+      redirect: "error",
+    });
   } catch {
     throw new AuthenticationError("Identity provider unavailable", 503);
   }
@@ -46,32 +62,12 @@ async function getSigningKeys(forceRefresh = false) {
   return cachedKeys;
 }
 
-function decodePart(part) {
-  return JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
-}
-
 async function verifyAccessToken(token) {
-  const parts = token.split(".");
-  if (parts.length !== 3) {
-    throw new AuthenticationError("Invalid access token");
-  }
-
+  const { decodeProtectedHeader, importJWK, jwtVerify } = await import("jose");
   let header;
-  let claims;
   try {
-    header = decodePart(parts[0]);
-    claims = decodePart(parts[1]);
+    header = decodeProtectedHeader(token);
   } catch {
-    throw new AuthenticationError("Invalid access token");
-  }
-  if (
-    !header ||
-    typeof header !== "object" ||
-    Array.isArray(header) ||
-    !claims ||
-    typeof claims !== "object" ||
-    Array.isArray(claims)
-  ) {
     throw new AuthenticationError("Invalid access token");
   }
   if (header.alg !== "RS256" || typeof header.kid !== "string") {
@@ -86,37 +82,41 @@ async function verifyAccessToken(token) {
     throw new AuthenticationError("Invalid access token");
   }
 
-  let validSignature = false;
+  let claims;
   try {
-    const publicKey = crypto.createPublicKey({ key, format: "jwk" });
-    validSignature = crypto.verify(
-      "RSA-SHA256",
-      Buffer.from(`${parts[0]}.${parts[1]}`),
-      publicKey,
-      Buffer.from(parts[2], "base64url"),
-    );
+    const publicKey = await importJWK(key, "RS256");
+    ({ payload: claims } = await jwtVerify(token, publicKey, {
+      algorithms: ["RS256"],
+      audience,
+      clockTolerance: 30,
+      issuer,
+      requiredClaims: ["exp", "sub"],
+    }));
   } catch {
     throw new AuthenticationError("Invalid access token");
   }
-
-  const now = Math.floor(Date.now() / 1000);
-  const tokenAudiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (
-    !validSignature ||
-    claims.iss !== issuer ||
-    !tokenAudiences.includes(audience) ||
-    typeof claims.sub !== "string" ||
-    !claims.sub ||
-    typeof claims.exp !== "number" ||
-    claims.exp <= now - 30 ||
-    (typeof claims.nbf === "number" && claims.nbf > now + 30)
-  ) {
+  if (typeof claims.sub !== "string" || !claims.sub) {
     throw new AuthenticationError("Invalid access token");
+  }
+  return claims;
+}
+
+/** Validates the bearer token and returns the authenticated subject ID. */
+async function authenticate(request) {
+  return (await getAuthenticatedClaims(request)).sub;
+}
+
+/** Requires the Keycloak realm's admin role in addition to a valid token. */
+async function authenticateAdmin(request) {
+  const claims = await getAuthenticatedClaims(request);
+  const realmRoles = claims.realm_access && claims.realm_access.roles;
+  if (!Array.isArray(realmRoles) || !realmRoles.includes("admin")) {
+    throw new AuthenticationError("Administrator role required", 403);
   }
   return claims.sub;
 }
 
-async function authenticate(request) {
+async function getAuthenticatedClaims(request) {
   const authorization = request.headers.authorization || "";
   const match = authorization.match(/^Bearer (.+)$/i);
   if (!match) {
@@ -125,4 +125,4 @@ async function authenticate(request) {
   return verifyAccessToken(match[1]);
 }
 
-module.exports = { authenticate, AuthenticationError };
+module.exports = { authenticate, authenticateAdmin, AuthenticationError };

@@ -1,0 +1,31 @@
+services:
+  catalog-test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: integration-test
+      POSTGRES_DB: collector_catalog_test
+    volumes:
+      - ./database/catalog.sql:/docker-entrypoint-initdb.d/01-catalog.sql:ro
+    ports:
+      - "127.0.0.1:15433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog -d collector_catalog_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  cart-test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cart
+      POSTGRES_PASSWORD: integration-test
+      POSTGRES_DB: collector_cart_test
+    volumes:
+      - ./database/cart.sql:/docker-entrypoint-initdb.d/01-cart.sql:ro
+    ports:
+      - "127.0.0.1:15434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cart -d collector_cart_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

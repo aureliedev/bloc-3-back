@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: collector-shop
+
+resources:
+  - k8s/minikube/namespace.yaml
+  - k8s/minikube/databases.yaml
+  - k8s/minikube/kafka.yaml
+  - k8s/minikube/keycloak.yaml
+  - k8s/minikube/backend.yaml
+
+configMapGenerator:
+  - name: catalog-db-init
+    files:
+      - catalog.sql=database/catalog.sql
+  - name: cart-db-init
+    files:
+      - cart.sql=database/cart.sql
+  - name: keycloak-realm
+    files:
+      - collector-shop-realm.json=keycloak/collector-shop-realm.json

@@ -1,0 +1,6 @@
+{
+    "sonarlint.connectedMode.project": {
+        "connectionId": "aureliedev",
+        "projectKey": "aureliedev_bloc-3-back"
+    }
+}

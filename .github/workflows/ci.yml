@@ -2,15 +2,19 @@ name: Backend CI
 
 on:
   push:
+    branches:
+      - dev
+      - main
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate backend
+  integration:
+    name: Integration tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -18,17 +22,51 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22.15.0
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
+
+      - name: Start isolated test dependencies
+        run: docker compose -f docker-compose.integration.yml up -d --wait
+
+      - name: Run integration tests
+        run: npm run test:integration
+
+      - name: Stop isolated test dependencies
+        if: always()
+        run: docker compose -f docker-compose.integration.yml down --volumes --remove-orphans
+
+  validate:
+    name: Validate backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22.15.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
 
       - name: Check JavaScript syntax
         run: npm run check
 
       - name: Run tests
-        run: npm test
+        run: npm test -- --coverage
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
 
       - name: Build Docker image
         run: docker build --tag collector-shop-api:${{ github.sha }} .
@@ -40,6 +78,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Check SonarQube configuration
         id: sonar-config
@@ -57,6 +97,13 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Download coverage report
+        if: steps.sonar-config.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: test-coverage
+          path: coverage
+
       - name: Set up Node.js for SonarScanner
         if: steps.sonar-config.outputs.enabled == 'true'
         uses: actions/setup-node@v5
@@ -65,7 +112,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.sonar-config.outputs.enabled == 'true'
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Analyze with SonarScanner for NPM
         if: steps.sonar-config.outputs.enabled == 'true'

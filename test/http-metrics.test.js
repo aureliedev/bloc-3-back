@@ -1,9 +1,8 @@
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const { once } = require("node:events");
-const { after, before, test } = require("node:test");
 const promClient = require("prom-client");
-const { createHttpMetrics } = require("./http-metrics");
+const { createHttpMetrics } = require("../src/http-metrics");
 
 const registry = new promClient.Registry();
 const recordHttpMetrics = createHttpMetrics(registry, "test");
@@ -13,12 +12,12 @@ const server = http.createServer((request, response) => {
   response.end();
 });
 
-before(async () => {
+beforeAll(async () => {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
 });
 
-after(async () => {
+afterAll(async () => {
   await new Promise((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
@@ -40,7 +39,7 @@ test("records request count and duration with service, method, and status labels
 
   const metrics = await registry.getMetricsAsJSON();
   const requests = metrics.find((metric) => metric.name === "http_requests_total");
-  assert.deepEqual(requests.values[0].labels, {
+  expect(requests.values[0].labels).toEqual({
     service: "test",
     method: "GET",
     status: "201",
