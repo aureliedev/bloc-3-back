@@ -1,48 +1,31 @@
 const express = require("express");
-const promClient = require("prom-client");
 const { Kafka } = require("kafkajs");
-const { sendPrometheusMetrics } = require("./http-metrics");
 const { topic } = require("./price-events");
 
-function createPriceEventHandler(processedEvents, flaggedEvents, logger = console) {
+function createPriceEventHandler(logger = console) {
   return async ({ message }) => {
     const event = JSON.parse(message.value.toString());
     logger.info(`Notify interested buyers about item ${event.itemId}`);
     // Price increases of 25% or more are sent for fraud review.
     if (Number(event.newPrice) >= Number(event.previousPrice) * 1.25) {
-      flaggedEvents.inc();
       logger.warn(`Flag item ${event.itemId} for fraud review`);
     }
-    processedEvents.inc();
   };
 }
 
-function createMetricsApp(metricsRegistry) {
-  const metricsApp = express();
-  metricsApp.disable("x-powered-by");
-  metricsApp.enable("case sensitive routing");
-  metricsApp.enable("strict routing");
-  metricsApp.use((request, response, next) => {
-    if (request.method === "OPTIONS") {
-      response.writeHead(404);
-      response.end();
-      return;
-    }
-    next();
+function createHealthApp() {
+  const healthApp = express();
+  healthApp.disable("x-powered-by");
+  healthApp.enable("case sensitive routing");
+  healthApp.enable("strict routing");
+  healthApp.get("/health", (request, response) => {
+    response.status(200).json({ status: "ok" });
   });
-  metricsApp.get("/metrics", async (request, response) => {
-    if (request.originalUrl !== "/metrics") {
-      response.writeHead(404);
-      response.end();
-      return;
-    }
-    await sendPrometheusMetrics(response, metricsRegistry);
-  });
-  metricsApp.use((request, response) => {
+  healthApp.use((request, response) => {
     response.writeHead(404);
     response.end();
   });
-  return metricsApp;
+  return healthApp;
 }
 
 function startConsumer(consumer, handleMessage) {
@@ -56,21 +39,9 @@ function startConsumer(consumer, handleMessage) {
     });
 }
 
-function startWorker({ kafka: configuredKafka, metricsPort = 3003 } = {}) {
-  const metricsRegistry = new promClient.Registry();
-  promClient.collectDefaultMetrics({ register: metricsRegistry });
-  const processedEvents = new promClient.Counter({
-    name: "price_events_processed_total",
-    help: "Total price-change events processed by the worker",
-    registers: [metricsRegistry],
-  });
-  const flaggedEvents = new promClient.Counter({
-    name: "price_events_flagged_total",
-    help: "Total price-change events flagged for fraud review",
-    registers: [metricsRegistry],
-  });
-  const metricsServer = createMetricsApp(metricsRegistry).listen(metricsPort, () => {
-    console.info(`Price event worker metrics listening on port ${metricsPort}`);
+function startWorker({ kafka: configuredKafka, port = 3003 } = {}) {
+  const healthServer = createHealthApp().listen(port, () => {
+    console.info(`Price event worker health endpoint listening on port ${port}`);
   });
 
   const kafka =
@@ -80,12 +51,12 @@ function startWorker({ kafka: configuredKafka, metricsPort = 3003 } = {}) {
       brokers: (process.env.KAFKA_BROKERS || "localhost:9092").split(","),
     });
   const consumer = kafka.consumer({ groupId: "collector-price-handlers" });
-  const handleMessage = createPriceEventHandler(processedEvents, flaggedEvents);
-  return { metricsServer, consumer, startup: startConsumer(consumer, handleMessage) };
+  const handleMessage = createPriceEventHandler();
+  return { healthServer, consumer, startup: startConsumer(consumer, handleMessage) };
 }
 
 if (require.main === module) {
   startWorker();
 }
 
-module.exports = { createMetricsApp, createPriceEventHandler, startConsumer, startWorker };
+module.exports = { createHealthApp, createPriceEventHandler, startConsumer, startWorker };

@@ -73,7 +73,7 @@ const requests = [
   ["catalog", "http://catalog:3001/health"],
   ["catalog", "http://catalog:3001/api/items"],
   ["cart", "http://cart:3002/health"],
-  ["price-event-worker", "http://price-event-worker:3003/metrics"],
+  ["price-event-worker", "http://price-event-worker:3003/health"],
 ];
 
 const delay = (milliseconds) =>

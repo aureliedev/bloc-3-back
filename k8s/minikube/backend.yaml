@@ -285,9 +285,9 @@ spec:
   selector:
     app.kubernetes.io/name: price-event-worker
   ports:
-    - name: metrics
+    - name: http
       port: 3003
-      targetPort: metrics
+      targetPort: http
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -329,7 +329,7 @@ spec:
             - node
             - src/price-event-worker.js
           ports:
-            - name: metrics
+            - name: http
               containerPort: 3003
           env:
             - name: KAFKA_BROKERS
@@ -342,17 +342,17 @@ spec:
               memory: 256Mi
           startupProbe:
             httpGet:
-              path: /metrics
-              port: metrics
+              path: /health
+              port: http
             periodSeconds: 5
             failureThreshold: 30
           readinessProbe:
             httpGet:
-              path: /metrics
-              port: metrics
+              path: /health
+              port: http
             periodSeconds: 5
           livenessProbe:
             tcpSocket:
-              port: metrics
+              port: http
             periodSeconds: 10
             failureThreshold: 6

@@ -54,7 +54,6 @@ Prometheus utilise `/metrics` sur chaque endpoint suivant :
 | `gateway` | `gateway:3000/metrics` | Metriques HTTP et metriques par defaut du processus Node.js |
 | `catalog` | `catalog:3001/metrics` | Metriques HTTP et metriques par defaut du processus Node.js |
 | `cart` | `cart:3002/metrics` | Metriques HTTP et metriques par defaut du processus Node.js |
-| `price-event-worker` | `price-event-worker:3003/metrics` | Compteurs Kafka du worker et metriques par defaut du processus Node.js |
 | `prometheus` | `prometheus:9090` | Sante et metriques internes de Prometheus |
 
 La passerelle, le catalogue et le panier enregistrent notamment :
@@ -64,15 +63,9 @@ La passerelle, le catalogue et le panier enregistrent notamment :
 - `process_resident_memory_bytes` : memoire residente du processus ;
 - les metriques par defaut de `prom-client`, notamment CPU, uptime et event loop.
 
-La route `/metrics` est exclue du compteur HTTP. La route n'est pas authentifiee, mais elle reste accessible uniquement depuis le reseau Docker ou via les ports locaux reserves aux outils de supervision.
+La route `/metrics` est exclue du compteur HTTP. La route n'est pas authentifiee, mais elle reste accessible uniquement depuis le reseau Docker ou via les ports locaux reserves aux outils de supervision. Le worker conserve un endpoint interne `/health` pour les sondes Kubernetes et n'expose pas de metriques Prometheus.
 
-Le worker Kafka expose :
-
-- `price_events_processed_total` : nombre d'evenements Kafka traites ;
-- `price_events_flagged_total` : nombre d'evenements signales pour revue antifraude ;
-- les metriques par defaut du processus Node.js.
-
-Un evenement est signale quand le nouveau prix est superieur ou egal a 125 % de l'ancien prix. Le passage d'un prix nul vers un prix positif est egalement signale par le catalogue/worker.
+Le worker Kafka signale dans ses logs les augmentations de prix d'au moins 25 % pour revue antifraude. Le passage d'un prix nul vers un prix positif est egalement signale.
 
 ### Dashboard Grafana provisionne
 
@@ -83,8 +76,6 @@ Le dashboard **Collector.shop - API overview** est charge automatiquement depuis
 - nombre d'erreurs HTTP 5xx par seconde ;
 - memoire residente des processus ;
 - repartition des requetes par code HTTP ;
-- nombre d'evenements Kafka traites ;
-- nombre d'evenements Kafka signales pour fraude.
 
 La periode affichée par defaut est la derniere heure et l'actualisation est de 30 secondes. Les sources Prometheus (`uid: prometheus`) et Loki (`uid: loki`) sont provisionnees automatiquement depuis `monitoring/grafana/provisioning/datasources/datasources.yml`.
 
@@ -151,11 +142,9 @@ sum by (service) (rate(http_requests_total[1m]))
 histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m])))
 sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
 process_resident_memory_bytes / 1024 / 1024
-sum(rate(price_events_processed_total[1m]))
-sum(rate(price_events_flagged_total[1m]))
 ```
 
-Dans Prometheus, l'interface **Status > Targets** permet de verifier que les cinq jobs sont `UP`. Le volume Docker `prometheus_data` conserve les donnees selon la duree `${PROMETHEUS_RETENTION}` (`15d` dans `.env.example`) et les volumes `grafana_data` / `loki_data` conservent respectivement les donnees Grafana et Loki.
+Dans Prometheus, l'interface **Status > Targets** permet de verifier que les quatre jobs sont `UP`. Le volume Docker `prometheus_data` conserve les donnees selon la duree `${PROMETHEUS_RETENTION}` (`15d` dans `.env.example`) et les volumes `grafana_data` / `loki_data` conservent respectivement les donnees Grafana et Loki.
 
 ## Swagger / OpenAPI
 
