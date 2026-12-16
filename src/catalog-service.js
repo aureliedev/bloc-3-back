@@ -41,6 +41,11 @@ app.get('/health', (request, response) => {
   sendJson(response, 200, { status: 'ok' });
 });
 
+app.get('/ready', async (request, response) => {
+  await pool.query('SELECT 1');
+  sendJson(response, 200, { status: 'ready' });
+});
+
 app.get('/metrics', async (request, response) => {
   await sendPrometheusMetrics(response, metricsRegistry);
 });
@@ -143,4 +148,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, pool, priceEventProducer };
+module.exports = { app, pool };

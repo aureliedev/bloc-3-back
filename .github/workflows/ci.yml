@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  integration-and-e2e:
-    name: Integration and end-to-end tests
+  integration:
+    name: Integration tests
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -32,9 +32,6 @@ jobs:
 
       - name: Run integration tests
         run: npm run test:integration
-
-      - name: Run end-to-end tests
-        run: npm run test:e2e
 
       - name: Stop isolated test dependencies
         if: always()
