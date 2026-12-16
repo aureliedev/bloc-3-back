@@ -2,6 +2,18 @@
 
 Backend Node.js compose d'une passerelle API, d'un service catalogue et d'un service panier. Le front React est dans `bloc-3-front`.
 
+## Sommaire
+
+- [Architecture](#architecture)
+- [Demarrage](#demarrage)
+- [Keycloak (authentification)](#keycloak-authentification)
+- [Routes API](#routes-api-via-la-passerelle)
+- [Metriques Prometheus](#metriques-prometheus)
+- [Swagger / OpenAPI](#swagger--openapi)
+- [Tests](#tests)
+- [Analyse locale SonarQube](#analyse-locale-sonarqube)
+- [CI](#ci)
+
 ## Architecture
 
 - `api-gateway.js` expose `http://localhost:3000`, gere CORS et valide les jetons Keycloak pour le panier.
@@ -12,6 +24,67 @@ Backend Node.js compose d'une passerelle API, d'un service catalogue et d'un ser
 
 Les services catalogue et panier ne sont pas exposes directement sur la machine hote. Le navigateur appelle la passerelle, qui route les requetes vers le service concerne.
 Le service catalogue conserve `/health` pour verifier que le processus repond et expose `/ready` pour verifier l'acces a PostgreSQL; la sonde Kubernetes de disponibilite utilise cette derniere route.
+
+## Demarrage
+
+Copier `.env.example` vers `.env`, puis lancer les services et leurs bases isolees. Le fichier `.env` est obligatoire : Compose echoue si le fichier ou une variable requise manque.
+
+```bash
+cp .env.example .env
+docker compose --env-file .env up --build -d
+```
+
+### Variables d'environnement
+
+| Variable | Usage |
+| -------- | ----- |
+| `CORS_ORIGIN` | Origines autorisees par la passerelle |
+| `CATALOG_DB_PASSWORD` | Mot de passe PostgreSQL du catalogue |
+| `CART_DB_PASSWORD` | Mot de passe PostgreSQL du panier |
+| `KEYCLOAK_DB_PASSWORD` | Mot de passe PostgreSQL de Keycloak |
+| `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` | Compte administrateur Keycloak |
+| `KEYCLOAK_USER_PASSWORD` | Mot de passe du compte de demonstration `user` |
+| `KEYCLOAK_ADMIN_ACCOUNT_PASSWORD` | Mot de passe du compte de demonstration `admin` |
+| `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD` | Compte administrateur Grafana |
+| `PROMETHEUS_RETENTION` | Duree de retention des donnees Prometheus |
+
+Les valeurs de `.env.example` sont reserves au developpement. Remplacez tous les mots de passe avant tout deploiement.
+
+Le front utilise `VITE_API_URL=http://localhost:3000` et Keycloak `http://localhost:8180`. Le catalogue, le panier et Keycloak ont chacun leur base PostgreSQL et leur volume, disponibles localement sur les ports `5433`, `5434` et `5435`. Kafka fonctionne en mode KRaft sur un seul broker de developpement (`localhost:9092`); Compose cree le topic `collector.item-price-changed` avant de demarrer le catalogue et le worker, qui communiquent avec le broker via le reseau Docker. Les schemas applicatifs (`database/catalog.sql`, `database/cart.sql`) restent propres a chaque service.
+
+Commandes Compose utiles :
+
+```bash
+docker compose --env-file .env ps
+docker compose --env-file .env logs -f gateway catalog cart price-event-worker
+docker compose --env-file .env restart prometheus grafana loki promtail
+docker compose --env-file .env down
+docker compose --env-file .env down --volumes
+```
+
+`docker compose down --volumes` supprime egalement toutes les donnees applicatives, Kafka, Prometheus, Grafana, Loki et les bases PostgreSQL. Utiliser cette commande uniquement pour repartir d'une installation vierge.
+
+Pour lancer un processus Node individuellement hors Docker, utiliser `npm run start:gateway`, `npm run start:catalog` ou `npm run start:cart` et renseigner les variables de connexion correspondantes.
+
+## Keycloak (authentification)
+
+Keycloak gere la connexion et l'inscription ; le backend ne stocke pas de comptes. La passerelle verifie la signature du jeton, son emetteur, son audience et son expiration avant de transmettre l'identifiant `sub` au service panier.
+
+- Console d'administration : http://localhost:8180 ; identifiants configures par `KEYCLOAK_ADMIN` et `KEYCLOAK_ADMIN_PASSWORD` dans `.env`
+- Realm `collector-shop`, client `collector-front`, audience API `collector-api`, role `membre`
+- Les mots de passe des comptes de demonstration `user` et `admin` sont configures par `KEYCLOAK_USER_PASSWORD` et `KEYCLOAK_ADMIN_ACCOUNT_PASSWORD` dans `.env` (valeurs de demonstration dans `.env.example`).
+- Comptes : console > realm `collector-shop` > Users
+- Pour tester la modification de prix, attribuez le role realm `admin` a un utilisateur : console > Users > utilisateur > Role mapping > Assign role. Si le realm existait avant l'ajout du role, creez d'abord le role realm `admin` dans Realm roles. Dans Swagger, appelez `PUT /api/items/{id}/price?price=175`. Le worker Kafka affiche une demande de notification ; une hausse d'au moins 25 % (ou le passage de zero a un prix positif) genere aussi un evenement de revue antifraude dans ses logs.
+
+Le realm est importe depuis `keycloak/collector-shop-realm.json` au premier demarrage seulement. Pour appliquer une modification de ce fichier, il faut repartir de zero, **ce qui supprime tous les comptes** :
+
+```bash
+docker compose --env-file .env stop keycloak keycloak-db
+docker volume rm bloc-3-back_keycloak_db
+docker compose --env-file .env up -d keycloak
+```
+
+Cette configuration (`start-dev`, HTTP, mots de passe de demonstration) est reservee au developpement.
 
 ## Routes API (via la passerelle)
 
@@ -116,6 +189,33 @@ Sous Bash :
 
 Les arguments sont le nombre de cycles et l'intervalle en secondes. Les valeurs par defaut sont 20 cycles et 2 secondes. Chaque cycle appelle la passerelle, le catalogue, le panier et le worker, puis met deux fois a jour le prix de l'item 1 afin de produire des evenements Kafka. Les scripts verifient que Docker et les services requis sont disponibles avant d'executer les requetes.
 
+### Constantes utiles
+
+```promql
+sum by (service) (rate(http_requests_total[1m]))
+histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m])))
+sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
+process_resident_memory_bytes / 1024 / 1024
+```
+
+Dans Prometheus, l'interface **Status > Targets** permet de verifier que les quatre jobs sont `UP`. Le volume Docker `prometheus_data` conserve les donnees selon la duree `${PROMETHEUS_RETENTION}` (`15d` dans `.env.example`) et les volumes `grafana_data` / `loki_data` conservent respectivement les donnees Grafana et Loki.
+
+## Swagger / OpenAPI
+
+- Interface Swagger UI : http://localhost:3000/api/docs
+- Specification OpenAPI : http://localhost:3000/api/openapi.json
+
+Les operations du panier necessitent un jeton d'acces Keycloak. Dans Swagger UI, cliquer sur **Authorize** et fournir le jeton.
+
+## Tests
+
+Verification syntaxique et tests unitaires :
+
+```bash
+npm run check
+npm test
+```
+
 ### Tester les operations CRUD de l'API
 
 Le script `scripts/test-api-crud.js` verifie les lectures catalogue, la mise a jour de prix protegee par le role `admin`, ainsi que la creation, lecture et suppression des lignes de panier via la passerelle. Les jetons Keycloak sont facultatifs : sans `CRUD_USER_TOKEN`, les tests CRUD du panier et le test du refus pour un non-admin sont signales comme ignores; sans `CRUD_ADMIN_TOKEN`, le test de modification de prix est ignore. Les tests publics et la verification de refus d'acces au panier sans jeton continuent de s'executer. Le client public n'autorisant pas le flux mot de passe, connectez-vous au front avec chaque compte et copiez le jeton Bearer d'une requete authentifiee depuis l'onglet **Network** des outils de developpement du navigateur. Le script ne journalise pas ces jetons.
@@ -135,70 +235,6 @@ Remove-Item Env:CRUD_USER_TOKEN, Env:CRUD_ADMIN_TOKEN
 
 Le service catalogue ne propose pas de routes de creation ou de suppression d'articles, et le panier ne propose pas de mise a jour d'une ligne. Le script teste les operations correspondantes effectivement exposees par l'API. Il peut cibler une autre passerelle avec `API_BASE_URL`.
 
-### Constantes utiles
-
-```promql
-sum by (service) (rate(http_requests_total[1m]))
-histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m])))
-sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
-process_resident_memory_bytes / 1024 / 1024
-```
-
-Dans Prometheus, l'interface **Status > Targets** permet de verifier que les quatre jobs sont `UP`. Le volume Docker `prometheus_data` conserve les donnees selon la duree `${PROMETHEUS_RETENTION}` (`15d` dans `.env.example`) et les volumes `grafana_data` / `loki_data` conservent respectivement les donnees Grafana et Loki.
-
-## Swagger / OpenAPI
-
-- Interface Swagger UI : http://localhost:3000/api/docs
-- Specification OpenAPI : http://localhost:3000/api/openapi.json
-
-Les operations du panier necessitent un jeton d'acces Keycloak. Dans Swagger UI, cliquer sur **Authorize** et fournir le jeton.
-
-## Demarrage
-
-Copier `.env.example` vers `.env`, puis lancer les services et leurs bases isolees. Le fichier `.env` est obligatoire : Compose echoue si le fichier ou une variable requise manque.
-
-```bash
-cp .env.example .env
-docker compose --env-file .env up --build -d
-```
-
-### Variables d'environnement
-
-| Variable | Usage |
-| -------- | ----- |
-| `CORS_ORIGIN` | Origines autorisees par la passerelle |
-| `CATALOG_DB_PASSWORD` | Mot de passe PostgreSQL du catalogue |
-| `CART_DB_PASSWORD` | Mot de passe PostgreSQL du panier |
-| `KEYCLOAK_DB_PASSWORD` | Mot de passe PostgreSQL de Keycloak |
-| `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` | Compte administrateur Keycloak |
-| `KEYCLOAK_USER_PASSWORD` | Mot de passe du compte de demonstration `user` |
-| `KEYCLOAK_ADMIN_ACCOUNT_PASSWORD` | Mot de passe du compte de demonstration `admin` |
-| `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD` | Compte administrateur Grafana |
-| `PROMETHEUS_RETENTION` | Duree de retention des donnees Prometheus |
-
-Les valeurs de `.env.example` sont reserves au developpement. Remplacez tous les mots de passe avant tout deploiement.
-
-Le front utilise `VITE_API_URL=http://localhost:3000` et Keycloak `http://localhost:8180`. Le catalogue, le panier et Keycloak ont chacun leur base PostgreSQL et leur volume, disponibles localement sur les ports `5433`, `5434` et `5435`. Kafka fonctionne en mode KRaft sur un seul broker de developpement (`localhost:9092`); Compose cree le topic `collector.item-price-changed` avant de demarrer le catalogue et le worker, qui communiquent avec le broker via le reseau Docker. Les schemas applicatifs (`database/catalog.sql`, `database/cart.sql`) restent propres a chaque service.
-
-Commandes Compose utiles :
-
-```bash
-docker compose --env-file .env ps
-docker compose --env-file .env logs -f gateway catalog cart price-event-worker
-docker compose --env-file .env restart prometheus grafana loki promtail
-docker compose --env-file .env down
-docker compose --env-file .env down --volumes
-```
-
-`docker compose down --volumes` supprime egalement toutes les donnees applicatives, Kafka, Prometheus, Grafana, Loki et les bases PostgreSQL. Utiliser cette commande uniquement pour repartir d'une installation vierge.
-
-Verification syntaxique :
-
-```bash
-npm run check
-npm test
-```
-
 ### Tests d'integration
 
 Les tests unitaires `npm test` utilisent des doubles pour les bases de donnees. Les tests d'integration utilisent deux bases PostgreSQL dediees et ne touchent pas aux bases de developpement de la stack principale.
@@ -212,28 +248,6 @@ docker compose -f docker-compose.integration.yml down
 ```
 
 Les tests utilisent les ports `15433` et `15434`, et exigent les bases `collector_catalog_test` et `collector_cart_test`. Ils reutilisent les schemas et les donnees de depart de `database/`; ils suppriment les lignes creees pour les comptes de test pendant le nettoyage. Ne configurez pas ces tests pour pointer vers des bases de donnees contenant des donnees reelles. GitHub Actions execute la suite avec des conteneurs PostgreSQL ephemeres.
-
-Pour lancer un processus Node individuellement hors Docker, utiliser `npm run start:gateway`, `npm run start:catalog` ou `npm run start:cart` et renseigner les variables de connexion correspondantes.
-
-## Keycloak (authentification)
-
-Keycloak gere la connexion et l'inscription ; le backend ne stocke pas de comptes. La passerelle verifie la signature du jeton, son emetteur, son audience et son expiration avant de transmettre l'identifiant `sub` au service panier.
-
-- Console d'administration : http://localhost:8180 ; identifiants configures par `KEYCLOAK_ADMIN` et `KEYCLOAK_ADMIN_PASSWORD` dans `.env`
-- Realm `collector-shop`, client `collector-front`, audience API `collector-api`, role `membre`
-- Les mots de passe des comptes de demonstration `user` et `admin` sont configures par `KEYCLOAK_USER_PASSWORD` et `KEYCLOAK_ADMIN_ACCOUNT_PASSWORD` dans `.env` (valeurs de demonstration dans `.env.example`).
-- Comptes : console > realm `collector-shop` > Users
-- Pour tester la modification de prix, attribuez le role realm `admin` a un utilisateur : console > Users > utilisateur > Role mapping > Assign role. Si le realm existait avant l'ajout du role, creez d'abord le role realm `admin` dans Realm roles. Dans Swagger, appelez `PUT /api/items/{id}/price?price=175`. Le worker Kafka affiche une demande de notification ; une hausse d'au moins 25 % (ou le passage de zero a un prix positif) genere aussi un evenement de revue antifraude dans ses logs.
-
-Le realm est importe depuis `keycloak/collector-shop-realm.json` au premier demarrage seulement. Pour appliquer une modification de ce fichier, il faut repartir de zero, **ce qui supprime tous les comptes** :
-
-```bash
-docker compose --env-file .env stop keycloak keycloak-db
-docker volume rm bloc-3-back_keycloak_db
-docker compose --env-file .env up -d keycloak
-```
-
-Cette configuration (`start-dev`, HTTP, mots de passe de demonstration) est reservee au developpement.
 
 ## Analyse locale SonarQube
 
