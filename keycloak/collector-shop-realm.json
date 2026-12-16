@@ -45,6 +45,8 @@
     {
       "username": "user",
       "email": "user@collector.local",
+      "firstName": "Demo",
+      "lastName": "Member",
       "enabled": true,
       "emailVerified": true,
       "realmRoles": ["membre"],
@@ -59,6 +61,8 @@
     {
       "username": "admin",
       "email": "admin@collector.local",
+      "firstName": "Demo",
+      "lastName": "Administrator",
       "enabled": true,
       "emailVerified": true,
       "realmRoles": ["membre", "admin"],

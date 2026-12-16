@@ -76,7 +76,9 @@ Keycloak gere la connexion et l'inscription ; le backend ne stocke pas de compte
 - Comptes : console > realm `collector-shop` > Users
 - Pour tester la modification de prix, attribuez le role realm `admin` a un utilisateur : console > Users > utilisateur > Role mapping > Assign role. Si le realm existait avant l'ajout du role, creez d'abord le role realm `admin` dans Realm roles. Dans Swagger, appelez `PUT /api/items/{id}/price?price=175`. Le worker Kafka affiche une demande de notification ; une hausse d'au moins 25 % (ou le passage de zero a un prix positif) genere aussi un evenement de revue antifraude dans ses logs.
 
-Le realm est importe depuis `keycloak/collector-shop-realm.json` au premier demarrage seulement. Pour appliquer une modification de ce fichier, il faut repartir de zero, **ce qui supprime tous les comptes** :
+Le realm est importe depuis `keycloak/collector-shop-realm.json` au premier demarrage seulement. Les comptes de demonstration disposent d'un prenom et d'un nom dans les nouveaux imports. Pour un realm deja existant, renseignez ces champs dans la console Keycloak pour chaque compte si necessaire : modifier le fichier ne met pas a jour les comptes existants.
+
+Pour reimporter integralement le realm, il faut repartir de zero, **ce qui supprime tous les comptes** :
 
 ```bash
 docker compose --env-file .env stop keycloak keycloak-db
@@ -218,7 +220,9 @@ npm test
 
 ### Tester les operations CRUD de l'API
 
-Le script `scripts/test-api-crud.js` verifie les lectures catalogue, la mise a jour de prix protegee par le role `admin`, ainsi que la creation, lecture et suppression des lignes de panier via la passerelle. Les jetons Keycloak sont facultatifs : sans `CRUD_USER_TOKEN`, les tests CRUD du panier et le test du refus pour un non-admin sont signales comme ignores; sans `CRUD_ADMIN_TOKEN`, le test de modification de prix est ignore. Les tests publics et la verification de refus d'acces au panier sans jeton continuent de s'executer. Le client public n'autorisant pas le flux mot de passe, connectez-vous au front avec chaque compte et copiez le jeton Bearer d'une requete authentifiee depuis l'onglet **Network** des outils de developpement du navigateur. Le script ne journalise pas ces jetons.
+Le script `scripts/test-api-crud.js` verifie les lectures catalogue, la mise a jour de prix protegee par le role `admin`, ainsi que la creation, lecture et suppression des lignes de panier via la passerelle. Les jetons Keycloak sont facultatifs : sans `CRUD_USER_TOKEN`, les tests CRUD du panier et le test du refus pour un non-admin sont signales comme ignores; sans `CRUD_ADMIN_TOKEN`, le test de modification de prix est ignore. Les tests publics et la verification de refus d'acces au panier sans jeton continuent de s'executer. Le script ne journalise pas ces jetons.
+
+Quand Keycloak est demarre, `npm run tokens:test` obtient les jetons des comptes de demonstration `user` et `admin` via le flux authorization code avec PKCE du client `collector-front`. Le script lit leurs mots de passe dans `.env` (`KEYCLOAK_USER_PASSWORD` et `KEYCLOAK_ADMIN_ACCOUNT_PASSWORD`) ou dans l'environnement ; il n'active pas le flux mot de passe. Il affiche les deux jetons : ne partagez pas sa sortie. Keycloak est contacte sur `http://localhost:8180` par defaut ; `KEYCLOAK_URL` permet de choisir une autre origine HTTPS ou une origine HTTP locale. Le script utilise le formulaire de connexion Keycloak standard et ne gere pas les etapes supplementaires comme le MFA.
 
 Utilisez un compte membre de test dont le panier est vide : le script refuse de continuer si le panier contient deja des lignes, puis le vide pour tester la suppression de tout le panier. Il modifie temporairement le prix du premier article puis le restaure; ces deux modifications peuvent publier des evenements Kafka.
 
@@ -297,7 +301,7 @@ Remove-Item Env:SONAR_TOKEN, Env:SONAR_HOST_URL
 
 ## CI
 
-- `.github/workflows/ci.yml` : installation reproductible, verification syntaxique, tests et build de l'image Docker a chaque push et pull request.
+- `.github/workflows/ci.yml` : installation reproductible, verification syntaxique, tests unitaires et d'integration, puis deploiement complet dans un Minikube ephemere et verification des routes API a chaque push et pull request. Le deploiement CI utilise des identifiants factices propres au job ; il ne publie pas l'image dans un registre.
 - Pour l'analyse SonarQube Cloud dans GitHub Actions, configurez la variable de depot `SONAR_ORGANIZATION` (cle de l'organisation, pas son nom affiche; utilisez la cle/slug figurant dans l'URL de l'organisation) et le secret `SONAR_TOKEN` (token SonarQube Cloud). La cle d'organisation ne doit pas contenir d'espaces. Le projet doit exister sur SonarQube Cloud avec la cle `aureliedev_bloc-3-back` definie dans `sonar-project.properties`. Le workflow lance `npm run sonar` et attend le resultat de la quality gate.
 - Pour utiliser cette analyse CI, desactivez **Automatic Analysis** dans le projet SonarQube Cloud (`Administration` > `Analysis Method`) afin qu'elle ne soit pas lancee en parallele de l'analyse CI.
 - Pour lancer l'analyse Cloud depuis PowerShell, utilisez un token SonarQube Cloud et configurez les variables ainsi :

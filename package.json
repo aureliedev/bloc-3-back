@@ -12,6 +12,7 @@
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand",
     "test:api": "node scripts/test-api-crud.js",
+    "tokens:test": "node scripts/create-test-tokens.js",
     "sonar": "npx --yes @sonar/scan@5.1.0"
   },
   "engines": {
