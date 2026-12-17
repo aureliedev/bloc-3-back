@@ -142,14 +142,14 @@ async function main() {
   ) {
     throw new Error("KEYCLOAK_URL must be an HTTPS URL or a local HTTP URL without credentials");
   }
-  const memberPassword = process.env.KEYCLOAK_USER_PASSWORD;
-  const adminPassword = process.env.KEYCLOAK_ADMIN_ACCOUNT_PASSWORD;
-  if (!memberPassword || !adminPassword) {
-    throw new Error("Set KEYCLOAK_USER_PASSWORD and KEYCLOAK_ADMIN_ACCOUNT_PASSWORD in .env or the environment");
+  const buyerPassword = process.env.KEYCLOAK_USER_PASSWORD;
+  const sellerPassword = process.env.KEYCLOAK_SELLER_PASSWORD;
+  if (!buyerPassword || !sellerPassword) {
+    throw new Error("Set KEYCLOAK_USER_PASSWORD and KEYCLOAK_SELLER_PASSWORD in .env or the environment");
   }
-  const memberToken = await createToken(keycloakUrl, "user@collector.local", memberPassword);
-  const adminToken = await createToken(keycloakUrl, "admin@collector.local", adminPassword);
-  console.log(JSON.stringify({ member: memberToken, admin: adminToken }, null, 2));
+  const buyerToken = await createToken(keycloakUrl, "user@collector.local", buyerPassword);
+  const sellerToken = await createToken(keycloakUrl, "vendeur@collector.local", sellerPassword);
+  console.log(JSON.stringify({ buyer: buyerToken, seller: sellerToken }, null, 2));
 }
 
 if (require.main === module) {

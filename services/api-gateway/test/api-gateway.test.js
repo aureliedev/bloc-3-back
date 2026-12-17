@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const { once } = require("node:events");
-const { createGatewayServer } = require("../src/api-gateway");
+const { createGatewayServer } = require("../src/server");
 
 let server;
 let catalogServer;
@@ -46,7 +46,7 @@ afterAll(async () => {
 });
 
 test("handles preflight requests with the configured CORS origin", async () => {
-  const response = await fetch(`${baseUrl}/api/cart`, {
+  const response = await fetch(`${baseUrl}/api/items`, {
     method: "OPTIONS",
     headers: { Origin: "https://shop.test" },
   });
@@ -54,9 +54,24 @@ test("handles preflight requests with the configured CORS origin", async () => {
   assert.equal(response.headers.get("access-control-allow-origin"), "https://shop.test");
 });
 
+test.each([
+  ["POST", "/api/items"],
+  ["DELETE", "/api/items/1"],
+  ["PUT", "/api/items/1"],
+])("requires a seller token for %s %s", async (method, path) => {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: method === "POST" ? { "Content-Type": "application/json" } : {},
+    body: method === "POST" ? JSON.stringify({}) : undefined,
+  });
+
+  assert.equal(response.status, 401);
+  expect(await response.json()).toEqual({ error: "Bearer token required" });
+});
+
 test("streams JSON bodies through the gateway unchanged", async () => {
   const body = '{ "itemId": 7 }';
-  const response = await fetch(`${baseUrl}/api/items?source=test`, {
+  const response = await fetch(`${baseUrl}/api/items/1?source=test`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -70,7 +85,7 @@ test("streams JSON bodies through the gateway unchanged", async () => {
   expect(await response.json()).toEqual({ forwarded: true });
   expect(forwardedRequest).toEqual({
     method: "POST",
-    url: "/api/items?source=test",
+    url: "/api/items/1?source=test",
     contentType: "application/json",
     authorization: undefined,
     userId: undefined,

@@ -1,6 +1,6 @@
 const express = require("express");
 const { Kafka } = require("kafkajs");
-const { topic } = require("./price-events");
+const { topic } = require("../../../shared/price-events");
 
 function createPriceEventHandler(logger = console) {
   return async ({ message }) => {

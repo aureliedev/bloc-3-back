@@ -3,7 +3,7 @@
   "info": {
     "title": "Collector.shop API",
     "version": "1.0.0",
-    "description": "Public catalog, administrator price changes, and authenticated cart endpoints exposed by the API gateway."
+    "description": "Public catalog and seller-protected item management exposed by the API gateway."
   },
   "servers": [
     {
@@ -17,12 +17,6 @@
     },
     {
       "name": "Items"
-    },
-    {
-      "name": "Administration"
-    },
-    {
-      "name": "Cart"
     }
   ],
   "paths": {
@@ -66,6 +60,50 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
+      },
+      "post": {
+        "tags": ["Items"],
+        "summary": "Create a catalog item",
+        "description": "Requires the Keycloak vendeur realm role.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Item created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The user does not have the vendeur realm role"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/api/items/{id}": {
@@ -102,13 +140,11 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
-      }
-    },
-    "/api/items/{id}/price": {
+      },
       "put": {
-        "tags": ["Administration"],
-        "summary": "Change an item's price",
-        "description": "Updates the catalog price and publishes an item.price-changed event to Kafka. Requires the Keycloak admin realm role.",
+        "tags": ["Items"],
+        "summary": "Update an item's details",
+        "description": "Replaces all editable item fields. If the price changes, publishes an item.price-changed event to Kafka. Requires the Keycloak vendeur realm role.",
         "security": [
           {
             "BearerAuth": []
@@ -124,23 +160,21 @@
               "type": "integer",
               "minimum": 1
             }
-          },
-          {
-            "name": "price",
-            "in": "query",
-            "required": true,
-            "description": "New non-negative price, with at most two decimals",
-            "schema": {
-              "type": "number",
-              "minimum": 0,
-              "multipleOf": 0.01,
-              "example": 175
-            }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemInput"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Price updated",
+            "description": "Item updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -156,82 +190,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "The user does not have the admin realm role"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/api/cart": {
-      "get": {
-        "tags": ["Cart"],
-        "summary": "Get the current user's cart",
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Cart lines belonging to the authenticated user",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CartLine"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      },
-      "post": {
-        "tags": ["Cart"],
-        "summary": "Add an item to the current user's cart",
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddCartLine"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Cart line created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CartLine"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "description": "The user does not have the vendeur realm role"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -242,30 +201,9 @@
         }
       },
       "delete": {
-        "tags": ["Cart"],
-        "summary": "Clear the current user's cart",
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Cart cleared"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/api/cart/{lineId}": {
-      "delete": {
-        "tags": ["Cart"],
-        "summary": "Remove a line from the current user's cart",
+        "tags": ["Items"],
+        "summary": "Delete an item",
+        "description": "Requires the Keycloak vendeur realm role.",
         "security": [
           {
             "BearerAuth": []
@@ -273,10 +211,10 @@
         ],
         "parameters": [
           {
-            "name": "lineId",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "Numeric cart line ID",
+            "description": "Numeric item ID",
             "schema": {
               "type": "integer",
               "minimum": 1
@@ -285,10 +223,13 @@
         ],
         "responses": {
           "204": {
-            "description": "Cart line removed"
+            "description": "Item deleted"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The user does not have the vendeur realm role"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -355,27 +296,39 @@
           }
         }
       },
-      "CartLine": {
+      "ItemInput": {
         "type": "object",
-        "required": ["id", "item"],
+        "required": ["name", "category", "label", "price", "icon", "description"],
         "properties": {
-          "id": {
-            "type": "integer",
-            "example": 12
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
           },
-          "item": {
-            "$ref": "#/components/schemas/Item"
-          }
-        }
-      },
-      "AddCartLine": {
-        "type": "object",
-        "required": ["itemId"],
-        "properties": {
-          "itemId": {
-            "type": "integer",
-            "minimum": 1,
-            "example": 1
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "price": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 99999999.99,
+            "multipleOf": 0.01
+          },
+          "icon": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -412,7 +365,7 @@
         }
       },
       "NotFound": {
-        "description": "Requested item or cart line not found",
+        "description": "Requested item not found",
         "content": {
           "application/json": {
             "schema": {

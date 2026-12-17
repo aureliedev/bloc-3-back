@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $runningServices = @($runningServices | ForEach-Object { "$_".Trim() })
-$requiredServices = @("gateway", "catalog", "cart", "kafka", "price-event-worker")
+$requiredServices = @("gateway", "catalog", "kafka", "price-event-worker")
 $missingServices = @($requiredServices | Where-Object { $_ -notin $runningServices })
 if ($missingServices.Count -gt 0) {
   throw "Required services are not running: $($missingServices -join ', '). Start them with 'docker compose --env-file .env up -d'."
@@ -37,7 +37,6 @@ const requests = [
   ["gateway", "http://gateway:3000/api/items"],
   ["catalog", "http://catalog:3001/health"],
   ["catalog", "http://catalog:3001/api/items"],
-  ["cart", "http://cart:3002/health"],
   ["price-event-worker", "http://price-event-worker:3003/health"],
 ];
 
@@ -67,16 +66,18 @@ const delay = (milliseconds) =>
     const item = await itemResponse.json();
     const firstPrice = Number(item.price) <= 80 ? 140 : 80;
     for (const newPrice of [firstPrice, firstPrice === 80 ? 140 : 80]) {
-      const priceResponse = await fetch(
-        `${itemUrl}/price?price=${newPrice}`,
-        { method: "PUT", signal: AbortSignal.timeout(10000) },
-      );
-      await priceResponse.arrayBuffer();
+      const updateResponse = await fetch(itemUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...item, price: newPrice }),
+        signal: AbortSignal.timeout(10000),
+      });
+      await updateResponse.arrayBuffer();
       console.log(
-        `[${iteration}/${count}] catalog item ${item.id} price -> ${newPrice} (${priceResponse.status})`,
+        `[${iteration}/${count}] catalog item ${item.id} price -> ${newPrice} (${updateResponse.status})`,
       );
-      if (!priceResponse.ok) {
-        throw new Error(`Price update failed with HTTP ${priceResponse.status}`);
+      if (!updateResponse.ok) {
+        throw new Error(`Item update failed with HTTP ${updateResponse.status}`);
       }
     }
 

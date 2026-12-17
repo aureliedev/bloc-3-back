@@ -106,12 +106,12 @@ async function authenticate(request) {
   return (await getAuthenticatedClaims(request)).sub;
 }
 
-/** Requires the Keycloak realm's admin role in addition to a valid token. */
-async function authenticateAdmin(request) {
+/** Requires the Keycloak realm's seller role in addition to a valid token. */
+async function authenticateSeller(request) {
   const claims = await getAuthenticatedClaims(request);
   const realmRoles = claims.realm_access && claims.realm_access.roles;
-  if (!Array.isArray(realmRoles) || !realmRoles.includes("admin")) {
-    throw new AuthenticationError("Administrator role required", 403);
+  if (!Array.isArray(realmRoles) || !realmRoles.includes("vendeur")) {
+    throw new AuthenticationError("Seller role required", 403);
   }
   return claims.sub;
 }
@@ -125,4 +125,8 @@ async function getAuthenticatedClaims(request) {
   return verifyAccessToken(match[1]);
 }
 
-module.exports = { authenticate, authenticateAdmin, AuthenticationError };
+module.exports = {
+  authenticate,
+  authenticateSeller,
+  AuthenticationError,
+};

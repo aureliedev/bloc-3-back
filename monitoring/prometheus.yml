@@ -18,13 +18,6 @@ scrape_configs:
         labels:
           service: catalog
 
-  - job_name: cart
-    metrics_path: /metrics
-    static_configs:
-      - targets: ["cart:3002"]
-        labels:
-          service: cart
-
   - job_name: prometheus
     static_configs:
       - targets: ["prometheus:9090"]

@@ -4,11 +4,11 @@
   "private": true,
   "description": "API Node.js de Collector.shop avec PostgreSQL",
   "scripts": {
-    "start": "node src/api-gateway.js",
-    "start:gateway": "node src/api-gateway.js",
-    "start:catalog": "node src/catalog-service.js",
-    "start:cart": "node src/cart-service.js",
-    "check": "node -e \"for (const file of require('node:fs').readdirSync('src').filter(file => file.endsWith('.js'))) require('node:child_process').execFileSync(process.execPath, ['--check', 'src/' + file], { stdio: 'inherit' })\"",
+    "start": "node services/api-gateway/src/index.js",
+    "start:gateway": "node services/api-gateway/src/index.js",
+    "start:catalog": "node services/catalog/src/index.js",
+    "start:price-event-worker": "node services/price-event-worker/src/index.js",
+    "check": "node scripts/check-syntax.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand",
     "test:api": "node scripts/test-api-crud.js",
@@ -25,7 +25,8 @@
     "kafkajs": "^2.2.4",
     "pg": "^8.23.1",
     "prom-client": "^15.1.3",
-    "swagger-ui-dist": "^5.36.0"
+    "swagger-ui-dist": "^5.36.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "jest": "30.5.2"

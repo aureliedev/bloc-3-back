@@ -83,6 +83,11 @@ spec:
                 secretKeyRef:
                   name: collector-shop-secrets
                   key: KEYCLOAK_ADMIN_ACCOUNT_PASSWORD
+            - name: KEYCLOAK_SELLER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: collector-shop-secrets
+                  key: KEYCLOAK_SELLER_PASSWORD
             - name: KC_HOSTNAME
               value: http://localhost:8180
             - name: KC_HEALTH_ENABLED
