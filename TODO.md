@@ -1,0 +1,5 @@
+- (regarder message Anne-Marie) Lister les types de tests, l'outil, pourquoi et le nombre (charge, intégration, E2E, k6s)
+- passer à fastify si besoin et si ne modifie besoin du front
+- ajouter des outils à la ci en se basant sur le cycle devops et les cours (DAST, dependabot)
+- ajouter minikube !!!
+- gérer la durée des tokens et faire un refresh token !
