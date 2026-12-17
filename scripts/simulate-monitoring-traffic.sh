@@ -50,7 +50,7 @@ if ! running_services="$("${compose[@]}" ps --status running --services 2>&1)"; 
   exit 1
 fi
 
-required_services=(gateway catalog cart kafka price-event-worker)
+required_services=(gateway catalog kafka price-event-worker)
 missing_services=()
 for service in "${required_services[@]}"; do
   if ! grep -Fxq -- "$service" <<<"$running_services"; then
@@ -72,7 +72,6 @@ const requests = [
   ["gateway", "http://gateway:3000/api/items"],
   ["catalog", "http://catalog:3001/health"],
   ["catalog", "http://catalog:3001/api/items"],
-  ["cart", "http://cart:3002/health"],
   ["price-event-worker", "http://price-event-worker:3003/health"],
 ];
 
@@ -101,16 +100,18 @@ async function main() {
     const item = await itemResponse.json();
     const firstPrice = Number(item.price) <= 80 ? 140 : 80;
     for (const newPrice of [firstPrice, firstPrice === 80 ? 140 : 80]) {
-      const priceResponse = await fetch(
-        `${itemUrl}/price?price=${newPrice}`,
-        { method: "PUT", signal: AbortSignal.timeout(10000) },
-      );
-      await priceResponse.arrayBuffer();
+      const updateResponse = await fetch(itemUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...item, price: newPrice }),
+        signal: AbortSignal.timeout(10000),
+      });
+      await updateResponse.arrayBuffer();
       console.log(
-        `[${iteration}/${count}] catalog item ${item.id} price -> ${newPrice} (${priceResponse.status})`,
+        `[${iteration}/${count}] catalog item ${item.id} price -> ${newPrice} (${updateResponse.status})`,
       );
-      if (!priceResponse.ok) {
-        throw new Error(`Price update failed with HTTP ${priceResponse.status}`);
+      if (!updateResponse.ok) {
+        throw new Error(`Item update failed with HTTP ${updateResponse.status}`);
       }
     }
 

@@ -1,5 +1,5 @@
 module.exports = {
   testEnvironment: "node",
-  testMatch: ["<rootDir>/test/integration/**/*.integration.js"],
+  testMatch: ["<rootDir>/services/catalog/test/**/*.integration.js"],
   testTimeout: 30000,
 };

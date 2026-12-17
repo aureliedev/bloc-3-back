@@ -1,6 +1,6 @@
 const apiBaseUrl = new URL(process.env.API_BASE_URL || "http://localhost:3000");
-const userToken = process.env.CRUD_USER_TOKEN;
-const adminToken = process.env.CRUD_ADMIN_TOKEN;
+const buyerToken = process.env.CRUD_USER_TOKEN;
+const sellerToken = process.env.CRUD_SELLER_TOKEN;
 
 if (!["http:", "https:"].includes(apiBaseUrl.protocol)) {
   throw new Error("API_BASE_URL must use HTTP or HTTPS");
@@ -8,12 +8,8 @@ if (!["http:", "https:"].includes(apiBaseUrl.protocol)) {
 
 async function request(method, path, { token, body, expectedStatus }) {
   const headers = { Accept: "application/json" };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-  }
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
 
   let response;
   try {
@@ -51,14 +47,11 @@ async function request(method, path, { token, body, expectedStatus }) {
 }
 
 function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
+  if (!condition) throw new Error(message);
 }
 
 async function main() {
-  let cartMayContainTestRows = false;
-  let restoreItemPrice = null;
+  let createdItemId;
   let failure;
   const skipped = [];
   const skip = (description, tokenName) => {
@@ -72,9 +65,8 @@ async function main() {
     assert(health.status === "ok", "Gateway health response was not ok");
 
     const items = await request("GET", "/api/items", { expectedStatus: 200 });
-    assert(Array.isArray(items) && items.length >= 2, "Expected at least two catalog items");
-    const [item, secondItem] = items;
-
+    assert(Array.isArray(items) && items.length >= 1, "Expected at least one catalog item");
+    const item = items[0];
     const itemDetails = await request("GET", `/api/items/${item.id}`, {
       expectedStatus: 200,
     });
@@ -83,170 +75,105 @@ async function main() {
       "Catalog item detail did not match the requested item",
     );
 
-    await request("GET", "/api/cart", { expectedStatus: 401 });
-    if (userToken) {
-      const initialCart = await request("GET", "/api/cart", {
-        token: userToken,
-        expectedStatus: 200,
-      });
-      assert(Array.isArray(initialCart), "Cart response was not an array");
-      assert(
-        initialCart.length === 0,
-        "The test user's cart must be empty; use a dedicated test account to avoid deleting existing cart data.",
-      );
+    const newItem = {
+      name: "API CRUD test item",
+      category: "test",
+      label: "Test",
+      price: 12.5,
+      icon: "T",
+      description: "Created by the API CRUD test",
+    };
+    await request("POST", "/api/items", {
+      body: newItem,
+      expectedStatus: 401,
+    });
+    await request("DELETE", `/api/items/${item.id}`, { expectedStatus: 401 });
+    await request("PUT", `/api/items/${item.id}`, {
+      expectedStatus: 401,
+      body: newItem,
+    });
 
-      cartMayContainTestRows = true;
-      const firstLine = await request("POST", "/api/cart", {
-        token: userToken,
-        body: { itemId: item.id },
-        expectedStatus: 201,
-      });
-      const secondLine = await request("POST", "/api/cart", {
-        token: userToken,
-        body: { itemId: secondItem.id },
-        expectedStatus: 201,
-      });
-      assert(Number.isInteger(firstLine.id), "First cart line did not return an ID");
-      assert(Number.isInteger(secondLine.id), "Second cart line did not return an ID");
-
-      const cartAfterCreate = await request("GET", "/api/cart", {
-        token: userToken,
-        expectedStatus: 200,
-      });
-      assert(cartAfterCreate.length === 2, "Cart did not contain both created lines");
-      const cartLineIds = new Set(cartAfterCreate.map((line) => String(line.id)));
-      assert(
-        cartLineIds.has(String(firstLine.id)) &&
-          cartLineIds.has(String(secondLine.id)),
-        "Cart read did not return the created line IDs",
-      );
-
-      await request("DELETE", `/api/cart/${firstLine.id}`, {
-        token: userToken,
-        expectedStatus: 204,
-      });
-      const cartAfterLineDelete = await request("GET", "/api/cart", {
-        token: userToken,
-        expectedStatus: 200,
-      });
-      assert(
-        cartAfterLineDelete.length === 1 &&
-          String(cartAfterLineDelete[0].id) === String(secondLine.id),
-        "Deleting one cart line did not preserve the other line",
-      );
-
-      await request("DELETE", "/api/cart", {
-        token: userToken,
-        expectedStatus: 204,
-      });
-      const cartAfterClear = await request("GET", "/api/cart", {
-        token: userToken,
-        expectedStatus: 200,
-      });
-      assert(cartAfterClear.length === 0, "Clearing the cart did not remove all lines");
-      cartMayContainTestRows = false;
-
-      const originalPrice = Number(itemDetails.price);
-      assert(Number.isFinite(originalPrice), "Catalog item has an invalid price");
-      const updatedPrice = Number((originalPrice + 0.01).toFixed(2));
-      const priceQuery = new URLSearchParams({
-        price: updatedPrice.toFixed(2),
-      }).toString();
-      await request("PUT", `/api/items/${item.id}/price?${priceQuery}`, {
-        token: userToken,
+    if (buyerToken) {
+      await request("POST", "/api/items", {
+        token: buyerToken,
+        body: newItem,
         expectedStatus: 403,
       });
+      await request("DELETE", `/api/items/${item.id}`, {
+        token: buyerToken,
+        expectedStatus: 403,
+      });
+      await request("PUT", `/api/items/${item.id}`, {
+        token: buyerToken,
+        expectedStatus: 403,
+        body: newItem,
+      });
     } else {
-      skip("Cart CRUD and non-admin price authorization check", "CRUD_USER_TOKEN");
+      skip("Buyer authorization checks", "CRUD_USER_TOKEN");
     }
 
-    if (adminToken) {
-      const originalPrice = Number(itemDetails.price);
-      assert(Number.isFinite(originalPrice), "Catalog item has an invalid price");
-      const updatedPrice = Number((originalPrice + 0.01).toFixed(2));
-      const priceQuery = new URLSearchParams({
-        price: updatedPrice.toFixed(2),
-      }).toString();
+    if (sellerToken) {
+      const createdItem = await request("POST", "/api/items", {
+        token: sellerToken,
+        body: newItem,
+        expectedStatus: 201,
+      });
+      assert(Number.isInteger(createdItem.id), "Item creation did not return an ID");
+      createdItemId = createdItem.id;
 
-      restoreItemPrice = { id: item.id, price: originalPrice.toFixed(2) };
-      const updatedItem = await request(
-        "PUT",
-        `/api/items/${item.id}/price?${priceQuery}`,
-        { token: adminToken, expectedStatus: 200 },
-      );
-      assert(
-        Number(updatedItem.price) === updatedPrice,
-        "Price update response did not contain the new price",
-      );
+      const updatedItemDetails = {
+        ...newItem,
+        name: "API CRUD test item updated",
+        price: 12.51,
+      };
+      const updatedItem = await request("PUT", `/api/items/${createdItemId}`, {
+        token: sellerToken,
+        body: updatedItemDetails,
+        expectedStatus: 200,
+      });
+      assert(Number(updatedItem.price) === 12.51, "Item update did not return the new price");
+      assert(updatedItem.name === updatedItemDetails.name, "Item update did not return the new name");
 
-      const itemAfterUpdate = await request("GET", `/api/items/${item.id}`, {
+      const readItem = await request("GET", `/api/items/${createdItemId}`, {
         expectedStatus: 200,
       });
       assert(
-        Number(itemAfterUpdate.price) === updatedPrice,
-        "Catalog read did not return the updated price",
+        Number(readItem.price) === 12.51 && readItem.name === updatedItemDetails.name,
+        "Catalog read did not return the updated item details",
       );
+
+      await request("DELETE", `/api/items/${createdItemId}`, {
+        token: sellerToken,
+        expectedStatus: 204,
+      });
+      createdItemId = undefined;
     } else {
-      skip("Admin price update", "CRUD_ADMIN_TOKEN");
+      skip("Seller item CRUD and price update", "CRUD_SELLER_TOKEN");
     }
   } catch (error) {
     failure = error;
   }
 
-  const cleanupErrors = [];
-  if (cartMayContainTestRows) {
+  if (createdItemId) {
     try {
-      await request("DELETE", "/api/cart", {
-        token: userToken,
+      await request("DELETE", `/api/items/${createdItemId}`, {
+        token: sellerToken,
         expectedStatus: 204,
       });
     } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-
-  if (restoreItemPrice) {
-    try {
-      const restoreQuery = new URLSearchParams({
-        price: restoreItemPrice.price,
-      }).toString();
-      await request(
-        "PUT",
-        `/api/items/${restoreItemPrice.id}/price?${restoreQuery}`,
-        { token: adminToken, expectedStatus: 200 },
-      );
-      const restoredItem = await request(
-        "GET",
-        `/api/items/${restoreItemPrice.id}`,
-        { expectedStatus: 200 },
-      );
-      assert(
-        Number(restoredItem.price) === Number(restoreItemPrice.price),
-        "Catalog price could not be restored",
-      );
-    } catch (error) {
-      cleanupErrors.push(error);
+      console.error("CRUD cleanup failed:", error);
+      failure ??= error;
     }
   }
 
   if (failure) {
     console.error("CRUD test failed:", failure);
-  }
-  for (const error of cleanupErrors) {
-    console.error("CRUD cleanup failed:", error);
-  }
-  if (failure || cleanupErrors.length > 0) {
     process.exitCode = 1;
     return;
   }
 
   console.log("CRUD API checks passed.");
-  if (skipped.length > 0) {
-    console.log(`Skipped ${skipped.length} protected check group(s).`);
-  }
-  if (restoreItemPrice) {
-    console.log("The catalog price was restored.");
-  }
+  if (skipped.length > 0) console.log(`Skipped ${skipped.length} protected check group(s).`);
 }
 
 main().catch((error) => {

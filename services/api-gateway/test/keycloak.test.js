@@ -13,7 +13,7 @@ const publicJwk = {
   use: "sig",
 };
 let authenticate;
-let authenticateAdmin;
+let authenticateSeller;
 let AuthenticationError;
 let issuer;
 
@@ -24,7 +24,11 @@ beforeAll(async () => {
   process.env.KEYCLOAK_JWKS_URL = `http://127.0.0.1:${port}/jwks`;
   process.env.KEYCLOAK_ISSUER = issuer;
   process.env.KEYCLOAK_AUDIENCE = "collector-api";
-  ({ authenticate, authenticateAdmin, AuthenticationError } = require("../src/keycloak"));
+  ({
+    authenticate,
+    authenticateSeller,
+    AuthenticationError,
+  } = require("../src/keycloak"));
 });
 
 afterAll(async () => {
@@ -61,16 +65,30 @@ test("accepts a valid Keycloak bearer token and returns its subject", async () =
   assert.equal(await authenticate(requestWithToken(createToken())), "test-user");
 });
 
-test("allows price administration only for users with the admin realm role", async () => {
+test("allows item changes only for users with the vendeur realm role", async () => {
   assert.equal(
-    await authenticateAdmin(
-      requestWithToken(createToken({ realm_access: { roles: ["admin"] } })),
+    await authenticateSeller(
+      requestWithToken(createToken({ realm_access: { roles: ["vendeur"] } })),
     ),
     "test-user",
   );
   await assert.rejects(
-    authenticateAdmin(requestWithToken(createToken())),
-    (error) => error instanceof AuthenticationError && error.status === 403,
+    authenticateSeller(
+      requestWithToken(createToken({ realm_access: { roles: ["acheteur"] } })),
+    ),
+    (error) =>
+      error instanceof AuthenticationError &&
+      error.status === 403 &&
+      error.message === "Seller role required",
+  );
+  await assert.rejects(
+    authenticateSeller(
+      requestWithToken(createToken({ realm_access: { roles: ["admin"] } })),
+    ),
+    (error) =>
+      error instanceof AuthenticationError &&
+      error.status === 403 &&
+      error.message === "Seller role required",
   );
 });
 

@@ -13,10 +13,7 @@ resources:
 configMapGenerator:
   - name: catalog-db-init
     files:
-      - catalog.sql=database/catalog.sql
-  - name: cart-db-init
-    files:
-      - cart.sql=database/cart.sql
+      - catalog.sql=services/catalog/database/catalog.sql
   - name: keycloak-realm
     files:
       - collector-shop-realm.json=keycloak/collector-shop-realm.json

@@ -1,60 +1,17 @@
-const fs = require("node:fs");
 const express = require("express");
 const http = require("node:http");
-const path = require("node:path");
 const promClient = require("prom-client");
-const swaggerUiDist = require("swagger-ui-dist");
-
-const { authenticate, authenticateAdmin, AuthenticationError } = require("./keycloak");
-const { createHttpMetrics, sendPrometheusMetrics } = require("./http-metrics");
-const { sendJson } = require("./http-response");
+const { createConfiguration } = require("./config");
+const {
+  authenticateSeller,
+  AuthenticationError,
+} = require("./keycloak");
+const { createHttpMetrics, sendPrometheusMetrics } = require("../../../shared/http-metrics");
+const { sendJson } = require("../../../shared/http-response");
 const openApiDocument = require("./openapi.json");
+const { createSwaggerPage, serveSwaggerAssets } = require("./swagger");
 
-const DEFAULT_PORT = 3000;
 const PROXY_TIMEOUT_MS = 5000;
-
-const SWAGGER_ASSETS = new Map([
-  ["swagger-ui.css", "text/css; charset=utf-8"],
-  ["swagger-ui-bundle.js", "application/javascript; charset=utf-8"],
-  ["swagger-ui-standalone-preset.js", "application/javascript; charset=utf-8"],
-]);
-
-function readPort(value) {
-  const port = Number(value || DEFAULT_PORT);
-  return Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT;
-}
-
-function readAllowedOrigins(value) {
-  return (value || "http://localhost:5173")
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-}
-
-function readServiceUrl(value, fallback, name) {
-  const rawValue = value || fallback;
-  let url;
-  try {
-    url = new URL(rawValue);
-  } catch {
-    throw new Error(`Invalid ${name}: URL is malformed`);
-  }
-
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-    throw new Error(`Invalid ${name}: expected an HTTP(S) URL without credentials`);
-  }
-
-  return url.origin;
-}
-
-function createConfiguration(environment = process.env) {
-  return {
-    port: readPort(environment.PORT),
-    catalogUrl: readServiceUrl(environment.CATALOG_URL, "http://localhost:3001", "CATALOG_URL"),
-    cartUrl: readServiceUrl(environment.CART_URL, "http://localhost:3002", "CART_URL"),
-    allowedOrigins: readAllowedOrigins(environment.CORS_ORIGIN),
-  };
-}
 
 function sendResponse(response, status, body, headers = {}) {
   response.writeHead(status, headers);
@@ -84,58 +41,6 @@ function prepareProxyRequest(request, response, next) {
   }
   request.headers = headers;
   next();
-}
-
-function createSwaggerPage() {
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Collector.shop API</title>
-    <link rel="stylesheet" href="/api/docs/swagger-ui.css">
-  </head>
-  <body>
-    <div id="swagger-ui"></div>
-    <script src="/api/docs/swagger-ui-bundle.js"></script>
-    <script src="/api/docs/swagger-ui-standalone-preset.js"></script>
-    <script>
-      window.onload = () => SwaggerUIBundle({
-        url: "/api/openapi.json",
-        dom_id: "#swagger-ui",
-        deepLinking: true,
-        presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
-        layout: "StandaloneLayout"
-      });
-    </script>
-  </body>
-</html>`;
-}
-
-function serveSwaggerAssets() {
-  const assetsDirectory = swaggerUiDist.getAbsoluteFSPath();
-  const assets = new Map(
-    [...SWAGGER_ASSETS].map(([filename, contentType]) => [
-      filename,
-      {
-        contentType,
-        content: fs.readFileSync(path.resolve(assetsDirectory, filename)),
-      },
-    ]),
-  );
-
-  return (request, responseForRequest, filename) => {
-    const asset = assets.get(filename);
-    if (!asset) {
-      sendJson(responseForRequest, 404, { error: "Swagger asset not found" });
-      return;
-    }
-
-    sendResponse(responseForRequest, 200, asset.content, {
-      "Content-Type": asset.contentType,
-      "Cache-Control": "public, max-age=3600",
-    });
-  };
 }
 
 function createMetricsHandler(metricsRegistry) {
@@ -170,7 +75,6 @@ async function createGatewayServer(environment = process.env) {
       },
     });
   const catalogProxy = createServiceProxy(configuration.catalogUrl);
-  const cartProxy = createServiceProxy(configuration.cartUrl);
 
   app.use((request, response, next) => {
     recordHttpMetrics(request, response);
@@ -215,13 +119,28 @@ async function createGatewayServer(environment = process.env) {
     sendJson(response, 200, { status: "ok" });
   });
 
+  const requireSeller = async (request, response, next) => {
+    request.userId = await authenticateSeller(request);
+    next();
+  };
+
+  app.post(
+    "/api/items",
+    requireSeller,
+    prepareProxyRequest,
+    catalogProxy,
+  );
+
+  app.delete(
+    /^\/api\/items\/\d+$/,
+    requireSeller,
+    prepareProxyRequest,
+    catalogProxy,
+  );
+
   app.put(
-    /^\/api\/items\/\d+\/price$/,
-    async (request, response, next) => {
-      // Only administrators may change catalog prices.
-      request.userId = await authenticateAdmin(request);
-      next();
-    },
+    /^\/api\/items\/\d+$/,
+    requireSeller,
     prepareProxyRequest,
     catalogProxy,
   );
@@ -230,17 +149,6 @@ async function createGatewayServer(environment = process.env) {
     /^\/api\/items(?:\/.*)?$/,
     prepareProxyRequest,
     catalogProxy,
-  );
-
-  app.all(
-    /^\/api\/cart(?:\/.*)?$/,
-    async (request, response, next) => {
-      // The gateway passes the verified identity to the cart service as its user scope.
-      request.userId = await authenticate(request);
-      next();
-    },
-    prepareProxyRequest,
-    cartProxy,
   );
 
   app.use((request, response) => {
@@ -263,19 +171,6 @@ async function createGatewayServer(environment = process.env) {
 
   const server = http.createServer(app);
   return { server, configuration };
-}
-
-if (require.main === module) {
-  createGatewayServer()
-    .then(({ server, configuration }) => {
-      server.listen(configuration.port, () => {
-        console.log(`API gateway listening on port ${configuration.port}`);
-      });
-    })
-    .catch((error) => {
-      console.error("API gateway failed to start:", error);
-      process.exitCode = 1;
-    });
 }
 
 module.exports = {

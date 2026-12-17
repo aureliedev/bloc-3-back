@@ -23,19 +23,23 @@
   "roles": {
     "realm": [
       {
-        "name": "membre",
-        "description": "Utilisateur inscrit : peut gerer son panier"
+        "name": "acheteur",
+        "description": "Role par defaut attribue aux acheteurs"
+      },
+      {
+        "name": "vendeur",
+        "description": "Peut creer, supprimer et modifier les items du catalogue"
       },
       {
         "name": "admin",
-        "description": "Administrateur : peut modifier les prix du catalogue"
+        "description": "Administrateur du realm"
       },
       {
         "name": "default-roles-collector-shop",
         "description": "Roles donnes automatiquement a chaque nouvel inscrit",
         "composite": true,
         "composites": {
-          "realm": ["membre"],
+          "realm": ["acheteur"],
           "client": { "account": ["view-profile", "manage-account"] }
         }
       }
@@ -49,7 +53,7 @@
       "lastName": "Member",
       "enabled": true,
       "emailVerified": true,
-      "realmRoles": ["membre"],
+      "realmRoles": ["acheteur"],
       "credentials": [
         {
           "type": "password",
@@ -65,11 +69,27 @@
       "lastName": "Administrator",
       "enabled": true,
       "emailVerified": true,
-      "realmRoles": ["membre", "admin"],
+      "realmRoles": ["acheteur", "admin"],
       "credentials": [
         {
           "type": "password",
           "value": "${KEYCLOAK_ADMIN_ACCOUNT_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "vendeur",
+      "email": "vendeur@collector.local",
+      "firstName": "Demo",
+      "lastName": "Seller",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["acheteur", "vendeur"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_SELLER_PASSWORD}",
           "temporary": false
         }
       ]

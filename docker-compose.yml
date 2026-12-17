@@ -1,25 +1,25 @@
 services:
   gateway:
-    build: .
-    command: ["node", "src/api-gateway.js"]
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
     ports:
       - "3000:3000"
     environment:
       PORT: 3000
       CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN in .env}
       CATALOG_URL: http://catalog:3001
-      CART_URL: http://cart:3002
       KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/collector-shop/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: http://localhost:8180/realms/collector-shop
       KEYCLOAK_AUDIENCE: collector-api
     depends_on:
       - catalog
-      - cart
       - keycloak
 
   catalog:
-    build: .
-    command: ["node", "src/catalog-service.js"]
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
     environment:
       PORT: 3001
       DB_HOST: catalog-db
@@ -35,8 +35,9 @@ services:
         condition: service_completed_successfully
 
   price-event-worker:
-    build: .
-    command: ["node", "src/price-event-worker.js"]
+    build:
+      context: .
+      dockerfile: services/price-event-worker/Dockerfile
     environment:
       KAFKA_BROKERS: kafka:9092
     depends_on:
@@ -97,29 +98,12 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - catalog_db:/var/lib/postgresql/data
-      - ./database/catalog.sql:/docker-entrypoint-initdb.d/01-catalog.sql:ro
+      - ./services/catalog/database/catalog.sql:/docker-entrypoint-initdb.d/01-catalog.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U catalog -d collector_catalog"]
       interval: 5s
       timeout: 3s
       retries: 10
-
-  cart:
-    build: .
-    command: ["node", "src/cart-service.js"]
-    environment:
-      PORT: 3002
-      DB_HOST: cart-db
-      DB_PORT: 5432
-      DB_USER: cart
-      DB_PASSWORD: ${CART_DB_PASSWORD:?Set CART_DB_PASSWORD in .env}
-      DB_NAME: collector_cart
-      CATALOG_URL: http://catalog:3001
-    depends_on:
-      cart-db:
-        condition: service_healthy
-      catalog:
-        condition: service_started
 
   prometheus:
     image: prom/prometheus:v3.0.0
@@ -167,23 +151,6 @@ services:
     depends_on:
       - loki
 
-  cart-db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: cart
-      POSTGRES_PASSWORD: ${CART_DB_PASSWORD:?Set CART_DB_PASSWORD in .env}
-      POSTGRES_DB: collector_cart
-    ports:
-      - "127.0.0.1:5434:5432"
-    volumes:
-      - cart_db:/var/lib/postgresql/data
-      - ./database/cart.sql:/docker-entrypoint-initdb.d/01-cart.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cart -d collector_cart"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     command: start-dev --import-realm
@@ -197,6 +164,7 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
       KEYCLOAK_USER_PASSWORD: ${KEYCLOAK_USER_PASSWORD:?Set KEYCLOAK_USER_PASSWORD in .env}
       KEYCLOAK_ADMIN_ACCOUNT_PASSWORD: ${KEYCLOAK_ADMIN_ACCOUNT_PASSWORD:?Set KEYCLOAK_ADMIN_ACCOUNT_PASSWORD in .env}
+      KEYCLOAK_SELLER_PASSWORD: ${KEYCLOAK_SELLER_PASSWORD:?Set KEYCLOAK_SELLER_PASSWORD in .env}
       KC_HOSTNAME: http://localhost:8180
     depends_on:
       keycloak-db:
@@ -224,7 +192,6 @@ services:
 
 volumes:
   catalog_db:
-  cart_db:
   keycloak_db:
   kafka_data:
   prometheus_data:

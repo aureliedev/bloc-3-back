@@ -1,8 +1,6 @@
 const { once } = require("node:events");
 
 const TEST_ITEM_ID = 1;
-const TEST_USER_ID = "integration-test-user";
-const OTHER_USER_ID = "integration-test-other-user";
 
 function setEnvironment(values) {
   const previous = new Map(Object.keys(values).map((key) => [key, process.env[key]]));
@@ -28,7 +26,7 @@ function close(server) {
 }
 
 async function startServiceStack() {
-  const catalogEnvironment = setEnvironment({
+  const restoreEnvironment = setEnvironment({
     DB_HOST: "127.0.0.1",
     DB_PORT: process.env.TEST_CATALOG_DB_PORT || "15433",
     DB_USER: process.env.TEST_CATALOG_DB_USER || "catalog",
@@ -36,8 +34,8 @@ async function startServiceStack() {
     DB_NAME: "collector_catalog_test",
     KAFKA_BROKERS: "localhost:9092",
   });
-  const catalog = require("../../src/catalog-service");
-  catalogEnvironment();
+  const catalog = require("../../src");
+  restoreEnvironment();
 
   const item = await catalog.pool.query("SELECT id FROM items WHERE id = $1", [TEST_ITEM_ID]);
   if (!item.rows[0]) {
@@ -46,34 +44,16 @@ async function startServiceStack() {
   }
 
   const catalogServer = await listen(catalog.app);
-  const catalogUrl = `http://127.0.0.1:${catalogServer.address().port}`;
-  const cartEnvironment = setEnvironment({
-    DB_HOST: "127.0.0.1",
-    DB_PORT: process.env.TEST_CART_DB_PORT || "15434",
-    DB_USER: process.env.TEST_CART_DB_USER || "cart",
-    DB_PASSWORD: process.env.TEST_DB_PASSWORD || "integration-test",
-    DB_NAME: "collector_cart_test",
-    CATALOG_URL: catalogUrl,
-  });
-  const cart = require("../../src/cart-service");
-  cartEnvironment();
-  const cartServer = await listen(cart.app);
-
   let stopped = false;
   return {
-    catalogUrl,
-    cartUrl: `http://127.0.0.1:${cartServer.address().port}`,
+    catalogUrl: `http://127.0.0.1:${catalogServer.address().port}`,
     async stop() {
       if (stopped) return;
       stopped = true;
       const results = await Promise.allSettled([
-        close(cartServer),
         close(catalogServer),
-        cart.pool.query("DELETE FROM cart_lines WHERE user_id = ANY($1::text[])", [
-          [TEST_USER_ID, OTHER_USER_ID],
-        ]),
+        catalog.pool.end(),
       ]);
-      await Promise.all([cart.pool.end(), catalog.pool.end()]);
       const errors = results.filter((result) => result.status === "rejected");
       if (errors.length) {
         throw new AggregateError(
@@ -85,4 +65,4 @@ async function startServiceStack() {
   };
 }
 
-module.exports = { OTHER_USER_ID, TEST_ITEM_ID, TEST_USER_ID, startServiceStack };
+module.exports = { TEST_ITEM_ID, startServiceStack };

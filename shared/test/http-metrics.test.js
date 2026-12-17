@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const { once } = require("node:events");
 const promClient = require("prom-client");
-const { createHttpMetrics } = require("../src/http-metrics");
+const { createHttpMetrics } = require("../http-metrics");
 
 const registry = new promClient.Registry();
 const recordHttpMetrics = createHttpMetrics(registry, "test");

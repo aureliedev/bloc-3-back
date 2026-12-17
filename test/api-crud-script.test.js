@@ -27,7 +27,10 @@ test("runs public API checks and skips token-protected operations without tokens
       response.end(JSON.stringify({ id: 1, price: "145.00" }));
       return;
     }
-    if (request.method === "GET" && request.url === "/api/cart") {
+    if (
+      ["POST", "DELETE", "PUT"].includes(request.method) &&
+      request.url.startsWith("/api/items")
+    ) {
       response.writeHead(401);
       response.end(JSON.stringify({ error: "Bearer token required" }));
       return;
@@ -43,7 +46,7 @@ test("runs public API checks and skips token-protected operations without tokens
     const scriptPath = path.resolve(__dirname, "../scripts/test-api-crud.js");
     const env = { ...process.env, API_BASE_URL: `http://127.0.0.1:${server.address().port}` };
     delete env.CRUD_USER_TOKEN;
-    delete env.CRUD_ADMIN_TOKEN;
+    delete env.CRUD_SELLER_TOKEN;
 
     const result = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [scriptPath], { env });
@@ -60,13 +63,15 @@ test("runs public API checks and skips token-protected operations without tokens
 
     assert.equal(result.code, 0, result.output);
     assert.match(result.output, /SKIP .*CRUD_USER_TOKEN/);
-    assert.match(result.output, /SKIP .*CRUD_ADMIN_TOKEN/);
+    assert.match(result.output, /SKIP .*CRUD_SELLER_TOKEN/);
     assert.match(result.output, /CRUD API checks passed/);
     assert.deepEqual(requests, [
       "GET /api/health",
       "GET /api/items",
       "GET /api/items/1",
-      "GET /api/cart",
+      "POST /api/items",
+      "DELETE /api/items/1",
+      "PUT /api/items/1",
     ]);
   } finally {
     server.close();
