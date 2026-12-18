@@ -18,6 +18,8 @@ beforeAll(async () => {
       contentType: request.headers["content-type"],
       authorization: request.headers.authorization,
       userId: request.headers["x-user-id"],
+      username: request.headers["x-user-name"],
+      role: request.headers["x-user-role"],
       body: Buffer.concat(chunks).toString(),
     };
     response.writeHead(200, { "Content-Type": "application/json" });
@@ -77,6 +79,8 @@ test("streams JSON bodies through the gateway unchanged", async () => {
       "Content-Type": "application/json",
       Authorization: "Bearer untrusted",
       "X-User-Id": "untrusted",
+      "X-User-Name": "admin",
+      "X-User-Role": "admin",
     },
     body,
   });
@@ -89,6 +93,8 @@ test("streams JSON bodies through the gateway unchanged", async () => {
     contentType: "application/json",
     authorization: undefined,
     userId: undefined,
+    username: undefined,
+    role: undefined,
     body,
   });
 });
