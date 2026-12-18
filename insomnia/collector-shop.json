@@ -287,6 +287,35 @@
       "_type": "request"
     },
     {
+      "_id": "req_create_admin",
+      "parentId": "fld_catalog",
+      "modified": 1766005800000,
+      "created": 1766005800000,
+      "url": "{{ _.baseUrl }}/api/items",
+      "name": "Create item - admin (201)",
+      "description": "Creates an item owned by the admin.",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Insomnia admin item\",\n  \"category\": \"test\",\n  \"label\": \"Test\",\n  \"price\": 12.5,\n  \"icon\": \"A\",\n  \"description\": \"Created by the admin\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {"name": "Accept", "value": "application/json"},
+        {"name": "Content-Type", "value": "application/json"}
+      ],
+      "authentication": {"type": "bearer", "token": "{{ _.adminToken }}", "prefix": "Bearer"},
+      "metaSortKey": 510,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
       "_id": "req_update_seller",
       "parentId": "fld_catalog",
       "modified": 1766005800000,
@@ -358,6 +387,35 @@
       "headers": [{"name": "Accept", "value": "application/json"}],
       "authentication": {"type": "bearer", "token": "{{ _.sellerToken }}", "prefix": "Bearer"},
       "metaSortKey": 620,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_update_admin",
+      "parentId": "fld_catalog",
+      "modified": 1766005800000,
+      "created": 1766005800000,
+      "url": "{{ _.baseUrl }}/api/items/{{ _.otherItemId }}",
+      "name": "Update unassigned item - admin (200)",
+      "description": "Updates the unassigned demo item with its original values.",
+      "method": "PUT",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Unassigned demo item\",\n  \"category\": \"design\",\n  \"label\": \"Design\",\n  \"price\": 50,\n  \"icon\": \"A\",\n  \"description\": \"Item de demonstration sans proprietaire.\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {"name": "Accept", "value": "application/json"},
+        {"name": "Content-Type", "value": "application/json"}
+      ],
+      "authentication": {"type": "bearer", "token": "{{ _.adminToken }}", "prefix": "Bearer"},
+      "metaSortKey": 630,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,

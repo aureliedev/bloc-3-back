@@ -151,7 +151,10 @@ test("requires a seller identity to create an item", async () => {
   expect(pool.query).not.toHaveBeenCalled();
 });
 
-test("updates all item details and publishes an event when its price changes", async () => {
+test.each([
+  ["vendeur", "seller-one"],
+  ["admin", "admin-one"],
+])("%s updates item details and publishes an event when its price changes", async (role, userId) => {
   const client = {
     query: jest
       .fn()
@@ -174,7 +177,7 @@ test("updates all item details and publishes an event when its price changes", a
   pool.connect.mockResolvedValue(client);
   const response = await fetch(`${baseUrl}/api/items/8`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json", "X-User-Id": "seller-one", "X-User-Role": "vendeur" },
+    headers: { "Content-Type": "application/json", "X-User-Id": userId, "X-User-Role": role },
     body: JSON.stringify({
       name: "Updated item",
       category: "pop",
@@ -206,8 +209,8 @@ test("updates all item details and publishes an event when its price changes", a
   ]);
   expect(client.query).toHaveBeenNthCalledWith(
     2,
-    "SELECT id, price FROM items WHERE id = $1 AND owner_id = $2 FOR UPDATE",
-    ["8", "seller-one"],
+    "SELECT id, price FROM items WHERE id = $1 AND ($2 = 'admin' OR owner_id = $3) FOR UPDATE",
+    ["8", role, userId],
   );
   expect(priceEventProducer.publish).toHaveBeenCalledWith({
     eventType: "item.price-changed",

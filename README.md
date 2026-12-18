@@ -99,13 +99,13 @@ Pour lancer un processus Node individuellement hors Docker, utiliser `npm run st
 
 ## Keycloak (authentification)
 
-Keycloak gere la connexion et l'inscription ; le backend ne stocke pas de comptes. La passerelle verifie la signature du jeton, son emetteur, son audience et son expiration, puis exige le role vendeur pour les operations de modification du catalogue.
+Keycloak gere la connexion et l'inscription ; le backend ne stocke pas de comptes. La passerelle verifie la signature du jeton, son emetteur, son audience et son expiration, puis verifie les roles autorises pour chaque route.
 
 - Console d'administration : http://localhost:8180 ; identifiants configures par `KEYCLOAK_ADMIN` et `KEYCLOAK_ADMIN_PASSWORD` dans `.env`
 - Realm `collector-shop`, client `collector-front`, audience API `collector-api`, roles `acheteur` (par defaut) et `vendeur`
 - Comptes de demonstration `user`, `admin` et `vendeur`, configures avec leurs variables de mot de passe respectives dans `.env` (valeurs de demonstration dans `.env.example`).
 - Comptes : console > realm `collector-shop` > Users
-- Le role `vendeur` permet de creer des items et de modifier ou supprimer uniquement ceux qu'il a crees. Le role `admin` permet de supprimer n'importe quel item. Les items de depart sont attribues au compte de demonstration `vendeur`, sauf `Unassigned demo item`, qui n'a pas de proprietaire. Dans Swagger, appelez `POST /api/items`, `DELETE /api/items/{id}` ou `PUT /api/items/{id}` avec un JSON contenant `name`, `category`, `label`, `price`, `icon` et `description`. Le worker Kafka affiche une demande de notification lorsque le prix change ; une hausse d'au moins 25 % (ou le passage de zero a un prix positif) genere aussi un evenement de revue antifraude dans ses logs.
+- Le role `vendeur` permet de creer des items et de modifier ou supprimer uniquement ceux qu'il a crees. Le role `admin` permet de creer des items et de modifier ou supprimer n'importe quel item. Les items crees appartiennent a leur createur. Les items de depart sont attribues au compte de demonstration `vendeur`, sauf `Unassigned demo item`, qui n'a pas de proprietaire. Dans Swagger, appelez `POST /api/items`, `DELETE /api/items/{id}` ou `PUT /api/items/{id}` avec un JSON contenant `name`, `category`, `label`, `price`, `icon` et `description`. Le worker Kafka affiche une demande de notification lorsque le prix change ; une hausse d'au moins 25 % (ou le passage de zero a un prix positif) genere aussi un evenement de revue antifraude dans ses logs.
 
 Le realm est importe depuis `keycloak/collector-shop-realm.json` au premier demarrage seulement. Les comptes de demonstration disposent d'un prenom et d'un nom dans les nouveaux imports. Pour un realm deja existant, renseignez ces champs dans la console Keycloak pour chaque compte si necessaire : modifier le fichier ne met pas a jour les comptes existants.
 L'import ne met pas non plus a jour un realm existant : ajoutez-y les roles `acheteur` et `vendeur`, affectez `vendeur` au compte de test, et creez ce compte si besoin.
@@ -127,9 +127,9 @@ Cette configuration (`start-dev`, HTTP, mots de passe de demonstration) est rese
 | GET | `/api/health` | Etat de la passerelle |
 | GET | `/api/items` | Liste publique des items |
 | GET | `/api/items/:id` | Detail public d'un item |
-| POST | `/api/items` | Cree un item (role `vendeur` requis) |
+| POST | `/api/items` | Cree un item (role `vendeur` ou `admin`) |
 | DELETE | `/api/items/:id` | Le vendeur supprime ses items ; le role `admin` peut supprimer tous les items |
-| PUT | `/api/items/:id` | Remplace les details d'un item appartenant au vendeur |
+| PUT | `/api/items/:id` | Le vendeur modifie ses items ; le role `admin` peut modifier tous les items |
 
 ## Metriques Prometheus
 
@@ -235,7 +235,7 @@ Dans Prometheus, l'interface **Status > Targets** permet de verifier que les tro
 - Interface Swagger UI : http://localhost:3000/api/docs
 - Specification OpenAPI : http://localhost:3000/api/openapi.json
 
-La creation necessite le role `vendeur`. Un vendeur ne peut modifier ou supprimer que ses propres items, tandis qu'un `admin` peut supprimer n'importe quel item. Dans Swagger UI, cliquer sur **Authorize** et fournir un jeton approprie.
+Un vendeur peut creer des items et modifier ou supprimer ses propres items ; un `admin` peut creer des items et modifier ou supprimer n'importe quel item. Dans Swagger UI, cliquer sur **Authorize** et fournir un jeton approprie.
 
 ## Tester avec Insomnia
 
@@ -304,7 +304,7 @@ La derniere commande affiche les pourcentages de couverture et genere notamment 
 
 ### Tests d'integration de bout en bout automatises (API)
 
-Demarrer la stack comme indique dans [Demarrage](#demarrage). Le script `scripts/test-api-crud.js` verifie les lectures publiques et le refus des mutations sans jeton. Avec les jetons appropries, il verifie aussi les droits de l'acheteur et les operations CRUD du vendeur. Les jetons sont facultatifs : sans `CRUD_USER_TOKEN`, les controles d'autorisation acheteur sont ignores ; sans `CRUD_SELLER_TOKEN`, le CRUD vendeur est ignore. La sortie indique les verifications ignorees avec `SKIP`.
+Demarrer la stack comme indique dans [Demarrage](#demarrage). Le script `scripts/test-api-crud.js` verifie les routes publiques, la validation des items et les autorisations : refus sans jeton ou pour un acheteur, restrictions du vendeur, CRUD vendeur et CRUD administrateur. Les jetons `CRUD_USER_TOKEN`, `CRUD_SELLER_TOKEN` et `CRUD_ADMIN_TOKEN` sont facultatifs ; les controles qui necessitent un jeton absent sont indiques par `SKIP`. Les controles administrateur sur les items d'un vendeur necessitent aussi le jeton vendeur.
 
 Quand Keycloak est demarre, `npm run tokens:test` obtient les jetons des comptes de demonstration `user` (acheteur), `vendeur` et `admin` via le flux authorization code avec PKCE du client `collector-front`. Le script lit leurs mots de passe dans `.env` (`KEYCLOAK_USER_PASSWORD`, `KEYCLOAK_SELLER_PASSWORD` et `KEYCLOAK_ADMIN_ACCOUNT_PASSWORD`) ou dans l'environnement ; il n'active pas le flux mot de passe. Il affiche les trois jetons : ne partagez pas sa sortie. Keycloak est contacte sur `http://localhost:8180` par defaut ; `KEYCLOAK_URL` permet de choisir une autre origine HTTPS ou une origine HTTP locale. Le script utilise le formulaire de connexion Keycloak standard et ne gere pas les etapes supplementaires comme le MFA.
 
@@ -315,8 +315,10 @@ $secureUserToken = Read-Host "Jeton d'acces acheteur" -AsSecureString
 $env:CRUD_USER_TOKEN = [System.Net.NetworkCredential]::new("", $secureUserToken).Password
 $secureSellerToken = Read-Host "Jeton d'acces vendeur" -AsSecureString
 $env:CRUD_SELLER_TOKEN = [System.Net.NetworkCredential]::new("", $secureSellerToken).Password
+$secureAdminToken = Read-Host "Jeton d'acces administrateur" -AsSecureString
+$env:CRUD_ADMIN_TOKEN = [System.Net.NetworkCredential]::new("", $secureAdminToken).Password
 npm run test:api
-Remove-Item Env:CRUD_USER_TOKEN, Env:CRUD_SELLER_TOKEN
+Remove-Item Env:CRUD_USER_TOKEN, Env:CRUD_SELLER_TOKEN, Env:CRUD_ADMIN_TOKEN
 ```
 
 Sous Bash, saisir les jetons sans les afficher :
@@ -324,12 +326,13 @@ Sous Bash, saisir les jetons sans les afficher :
 ```bash
 read -rs -p "Jeton d'acces acheteur : " CRUD_USER_TOKEN; echo
 read -rs -p "Jeton d'acces vendeur : " CRUD_SELLER_TOKEN; echo
-export CRUD_USER_TOKEN CRUD_SELLER_TOKEN
+read -rs -p "Jeton d'acces administrateur : " CRUD_ADMIN_TOKEN; echo
+export CRUD_USER_TOKEN CRUD_SELLER_TOKEN CRUD_ADMIN_TOKEN
 npm run test:api
-unset CRUD_USER_TOKEN CRUD_SELLER_TOKEN
+unset CRUD_USER_TOKEN CRUD_SELLER_TOKEN CRUD_ADMIN_TOKEN
 ```
 
-Le script tente de supprimer l'item temporaire apres usage et ne journalise pas les jetons. Il modifie la base cible et peut utiliser une autre passerelle avec `API_BASE_URL` ; ne pas le pointer vers des donnees reelles.
+Le catalogue de test doit contenir l'item initial `Unassigned demo item` sans proprietaire. Le script cree des items temporaires, tente de les supprimer meme en cas d'echec et ne journalise pas les jetons. Il modifie la base cible et peut utiliser une autre passerelle avec `API_BASE_URL` ; ne pas le pointer vers des donnees reelles.
 
 ### Tests d'integration
 
