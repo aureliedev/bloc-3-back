@@ -2,7 +2,8 @@ const express = require("express");
 const { z } = require("zod");
 const { sendJson } = require("../../../shared/http-response");
 
-const ITEM_COLUMNS = "id, name, category, label, price, icon, description";
+// owner_id is returned so clients can tell which items the current seller may edit or delete.
+const ITEM_COLUMNS = "id, name, category, label, price, icon, description, owner_id";
 const requiredText = z.string().trim().min(1);
 const itemSchema = z.object({
   name: requiredText.max(120),

@@ -293,6 +293,13 @@
           "description": {
             "type": "string",
             "example": "Un appareil instantané iconique pour les images qui restent."
+          },
+          "owner_id": {
+            "type": "string",
+            "nullable": true,
+            "readOnly": true,
+            "description": "Keycloak subject (sub) of the account that created the item; null for unassigned items.",
+            "example": "09b28549-3f11-4051-a778-d12d01503057"
           }
         }
       },
