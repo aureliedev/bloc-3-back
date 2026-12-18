@@ -3,8 +3,7 @@ const http = require("node:http");
 const promClient = require("prom-client");
 const { createConfiguration } = require("./config");
 const {
-  authenticateSeller,
-  authenticateItemDeleter,
+  authenticate,
   AuthenticationError,
 } = require("./keycloak");
 const { createHttpMetrics, sendPrometheusMetrics } = require("../../../shared/http-metrics");
@@ -123,37 +122,35 @@ async function createGatewayServer(environment = process.env) {
     sendJson(response, 200, { status: "ok" });
   });
 
-  const requireSeller = async (request, response, next) => {
-    const identity = await authenticateSeller(request);
-    request.userId = identity.userId;
-    request.itemRole = identity.role;
-    next();
-  };
-
-  const requireItemDeleter = async (request, response, next) => {
-    const identity = await authenticateItemDeleter(request);
-    request.userId = identity.userId;
-    request.itemRole = identity.role;
-    next();
+  const requireRoles = (roles) => {
+    if (!Array.isArray(roles) || roles.length === 0) {
+      throw new Error("At least one allowed role is required");
+    }
+    return async (request, response, next) => {
+      const identity = await authenticate(request, roles);
+      request.userId = identity.userId;
+      request.itemRole = identity.role;
+      next();
+    };
   };
 
   app.post(
     "/api/items",
-    requireSeller,
+    requireRoles(["admin", "vendeur"]),
     prepareProxyRequest,
     catalogProxy,
   );
 
   app.delete(
     /^\/api\/items\/\d+$/,
-    requireItemDeleter,
+    requireRoles(["admin", "vendeur"]),
     prepareProxyRequest,
     catalogProxy,
   );
 
   app.put(
     /^\/api\/items\/\d+$/,
-    requireSeller,
+    requireRoles(["admin", "vendeur"]),
     prepareProxyRequest,
     catalogProxy,
   );

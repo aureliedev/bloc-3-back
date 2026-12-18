@@ -32,7 +32,7 @@
       },
       {
         "name": "admin",
-        "description": "Administrateur du realm"
+        "description": "Peut creer des items et modifier ou supprimer tous les items"
       },
       {
         "name": "default-roles-collector-shop",

@@ -35,8 +35,8 @@ function registerItemRoutes(app, { pool, priceEventProducer }) {
       }
 
       const ownerId = request.headers["x-user-id"];
-      if (request.headers["x-user-role"] !== "vendeur" || !ownerId) {
-        return sendJson(response, 403, { error: "Seller identity required" });
+      if (!["admin", "vendeur"].includes(request.headers["x-user-role"]) || !ownerId) {
+        return sendJson(response, 403, { error: "Seller or admin identity required" });
       }
 
       const result = await pool.query(
@@ -72,8 +72,9 @@ function registerItemRoutes(app, { pool, priceEventProducer }) {
       }
 
       const ownerId = request.headers["x-user-id"];
-      if (request.headers["x-user-role"] !== "vendeur" || !ownerId) {
-        return sendJson(response, 403, { error: "Seller identity required" });
+      const role = request.headers["x-user-role"];
+      if (!["admin", "vendeur"].includes(role) || !ownerId) {
+        return sendJson(response, 403, { error: "Seller or admin identity required" });
       }
 
       const client = await pool.connect();
@@ -81,8 +82,8 @@ function registerItemRoutes(app, { pool, priceEventProducer }) {
         // Lock the current item to publish a consistent price change event.
         await client.query("BEGIN");
         const currentItem = await client.query(
-          "SELECT id, price FROM items WHERE id = $1 AND owner_id = $2 FOR UPDATE",
-          [itemId, ownerId],
+          "SELECT id, price FROM items WHERE id = $1 AND ($2 = 'admin' OR owner_id = $3) FOR UPDATE",
+          [itemId, role, ownerId],
         );
         if (!currentItem.rows[0]) {
           await client.query("ROLLBACK");

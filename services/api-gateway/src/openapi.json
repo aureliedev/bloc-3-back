@@ -3,7 +3,7 @@
   "info": {
     "title": "Collector.shop API",
     "version": "1.0.0",
-    "description": "Public catalog and seller-protected item management exposed by the API gateway."
+    "description": "Public catalog and seller- or admin-protected item management exposed by the API gateway."
   },
   "servers": [
     {
@@ -64,7 +64,7 @@
       "post": {
         "tags": ["Items"],
         "summary": "Create a catalog item",
-        "description": "Requires the Keycloak vendeur realm role.",
+        "description": "Requires the Keycloak vendeur or admin realm role. The item is owned by its creator.",
         "security": [
           {
             "BearerAuth": []
@@ -98,7 +98,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "The user does not have the vendeur realm role"
+            "description": "The user does not have the vendeur or admin realm role"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -144,7 +144,7 @@
       "put": {
         "tags": ["Items"],
         "summary": "Update an item's details",
-        "description": "Replaces all editable fields of the seller's own item. If the price changes, publishes an item.price-changed event to Kafka. Requires the Keycloak vendeur realm role.",
+        "description": "Sellers can update their own items; admins can update any item. If the price changes, publishes an item.price-changed event to Kafka. Requires the Keycloak vendeur or admin realm role.",
         "security": [
           {
             "BearerAuth": []
@@ -190,7 +190,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "The user does not have the vendeur realm role"
+            "description": "The user does not have the vendeur or admin realm role"
           },
           "404": {
             "description": "The item does not exist or is not owned by the seller"

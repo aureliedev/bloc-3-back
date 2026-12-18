@@ -13,8 +13,6 @@ const publicJwk = {
   use: "sig",
 };
 let authenticate;
-let authenticateSeller;
-let authenticateItemDeleter;
 let AuthenticationError;
 let issuer;
 
@@ -27,8 +25,6 @@ beforeAll(async () => {
   process.env.KEYCLOAK_AUDIENCE = "collector-api";
   ({
     authenticate,
-    authenticateSeller,
-    authenticateItemDeleter,
     AuthenticationError,
   } = require("../src/keycloak"));
 });
@@ -63,62 +59,59 @@ function requestWithToken(token) {
 
 const isAuthenticationError = (error) => error instanceof AuthenticationError;
 
-test("accepts a valid Keycloak bearer token and returns its subject", async () => {
-  assert.equal(await authenticate(requestWithToken(createToken())), "test-user");
-});
-
-test("allows item changes only for users with the vendeur realm role", async () => {
+test("accepts a configured role and returns the verified subject", async () => {
   assert.deepEqual(
-    await authenticateSeller(
+    await authenticate(
       requestWithToken(createToken({ realm_access: { roles: ["vendeur"] } })),
+      ["admin", "vendeur"],
     ),
     { userId: "test-user", role: "vendeur" },
   );
-  await assert.rejects(
-    authenticateSeller(
-      requestWithToken(createToken({ realm_access: { roles: ["acheteur"] } })),
-    ),
-    (error) =>
-      error instanceof AuthenticationError &&
-      error.status === 403 &&
-      error.message === "Seller role required",
-  );
-  await assert.rejects(
-    authenticateSeller(
-      requestWithToken(createToken({ realm_access: { roles: ["admin"] } })),
-    ),
-    (error) =>
-      error instanceof AuthenticationError &&
-      error.status === 403 &&
-      error.message === "Seller role required",
-  );
-});
-
-test("allows admins or sellers to delete items", async () => {
   assert.deepEqual(
-    await authenticateItemDeleter(
+    await authenticate(
       requestWithToken(createToken({ realm_access: { roles: ["admin"] } })),
+      ["admin", "vendeur"],
     ),
     { userId: "test-user", role: "admin" },
   );
   assert.deepEqual(
-    await authenticateItemDeleter(
-      requestWithToken(createToken({ realm_access: { roles: ["vendeur"] } })),
+    await authenticate(
+      requestWithToken(createToken({ realm_access: { roles: ["vendeur", "admin"] } })),
+      ["vendeur", "admin"],
     ),
-    { userId: "test-user", role: "vendeur" },
+    { userId: "test-user", role: "admin" },
+  );
+  assert.deepEqual(
+    await authenticate(
+      requestWithToken(createToken({ realm_access: { roles: ["acheteur"] } })),
+      ["acheteur"],
+    ),
+    { userId: "test-user", role: "acheteur" },
   );
   await assert.rejects(
-    authenticateItemDeleter(
+    authenticate(
       requestWithToken(createToken({ realm_access: { roles: ["acheteur"] } })),
+      ["admin", "vendeur"],
     ),
     (error) =>
       error instanceof AuthenticationError &&
       error.status === 403 &&
-      error.message === "Seller or admin role required",
+      error.message === "Required role missing",
+  );
+  await assert.rejects(
+    authenticate(
+      requestWithToken(createToken({ realm_access: { roles: ["admin"] } })),
+      ["vendeur"],
+    ),
+    (error) => error instanceof AuthenticationError && error.status === 403,
+  );
+  await assert.rejects(
+    authenticate(requestWithToken(createToken()), ["vendeur"]),
+    (error) => error instanceof AuthenticationError && error.status === 403,
   );
 });
 
-test("forwards the verified subject rather than a client-supplied identity", async () => {
+test("enforces route roles and forwards verified identity for catalog mutations", async () => {
   let forwarded;
   const catalogServer = http.createServer((request, response) => {
     forwarded = request.headers;
@@ -132,17 +125,29 @@ test("forwards the verified subject rather than a client-supplied identity", asy
   });
   await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
   try {
-    const response = await fetch(`http://127.0.0.1:${gateway.server.address().port}/api/items/1`, {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${createToken({ sub: "real-id", realm_access: { roles: ["vendeur"] } })}`,
-        "X-User-Id": "other-id",
-        "X-User-Role": "admin",
-      },
-    });
-    assert.equal(response.status, 204);
-    assert.equal(forwarded["x-user-id"], "real-id");
-    assert.equal(forwarded["x-user-role"], "vendeur");
+    const baseUrl = `http://127.0.0.1:${gateway.server.address().port}`;
+    for (const [method, path] of [["POST", "/api/items"], ["PUT", "/api/items/1"], ["DELETE", "/api/items/1"]]) {
+      for (const [roles, expectedRole] of [[["vendeur"], "vendeur"], [["admin"], "admin"], [["vendeur", "admin"], "admin"]]) {
+        const response = await fetch(`${baseUrl}${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${createToken({ sub: "real-id", realm_access: { roles } })}`,
+            "X-User-Id": "other-id",
+            "X-User-Role": "admin",
+          },
+        });
+        assert.equal(response.status, 204);
+        assert.equal(forwarded["x-user-id"], "real-id");
+        assert.equal(forwarded["x-user-role"], expectedRole);
+      }
+      const forbidden = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${createToken({ realm_access: { roles: ["acheteur"] } })}`,
+        },
+      });
+      assert.equal(forbidden.status, 403);
+    }
   } finally {
     await new Promise((resolve) => gateway.server.close(resolve));
     await new Promise((resolve) => catalogServer.close(resolve));
@@ -158,6 +163,7 @@ test("rejects a token with an invalid signature", async () => {
       requestWithToken(
         `${header}.${claims}.${signature.toString("base64url")}`,
       ),
+      ["vendeur"],
     ),
     isAuthenticationError,
   );
@@ -165,18 +171,18 @@ test("rejects a token with an invalid signature", async () => {
 
 test("rejects a token with the wrong issuer or audience", async () => {
   await assert.rejects(
-    authenticate(requestWithToken(createToken({ iss: "http://other.test" }))),
+    authenticate(requestWithToken(createToken({ iss: "http://other.test" })), ["vendeur"]),
     isAuthenticationError,
   );
   await assert.rejects(
-    authenticate(requestWithToken(createToken({ aud: "other-api" }))),
+    authenticate(requestWithToken(createToken({ aud: "other-api" })), ["vendeur"]),
     isAuthenticationError,
   );
 });
 
 test("rejects a missing bearer token", async () => {
   await assert.rejects(
-    authenticate({ headers: {} }),
+    authenticate({ headers: {} }, ["vendeur"]),
     isAuthenticationError,
   );
 });

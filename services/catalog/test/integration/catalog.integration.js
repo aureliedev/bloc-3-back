@@ -134,6 +134,20 @@ test("the unassigned demo item cannot be modified or deleted by the demo seller"
   const response = await fetch(`${stack.catalogUrl}/api/items/${demoItem.id}`);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).name, "Unassigned demo item");
+
+  const adminUpdate = await fetch(`${stack.catalogUrl}/api/items/${demoItem.id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "X-User-Id": "integration-admin", "X-User-Role": "admin" },
+    body: JSON.stringify({
+      name: "Unassigned demo item",
+      category: "design",
+      label: "Design",
+      price: 50,
+      icon: "A",
+      description: "Item de demonstration sans proprietaire.",
+    }),
+  });
+  assert.equal(adminUpdate.status, 200);
 });
 
 test("admin can delete an unassigned item", async () => {
@@ -151,7 +165,7 @@ test("admin can delete an unassigned item", async () => {
   createdItemId = undefined;
 });
 
-test("admin can delete an item belonging to a seller", async () => {
+test("admin can update and delete an item belonging to a seller", async () => {
   const createResponse = await fetch(`${stack.catalogUrl}/api/items`, {
     method: "POST",
     headers: {
@@ -171,10 +185,64 @@ test("admin can delete an item belonging to a seller", async () => {
   assert.equal(createResponse.status, 201);
   createdItemId = (await createResponse.json()).id;
 
+  const updateResponse = await fetch(`${stack.catalogUrl}/api/items/${createdItemId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "X-User-Id": "integration-admin", "X-User-Role": "admin" },
+    body: JSON.stringify({
+      name: "Updated by admin",
+      category: "test",
+      label: "Test",
+      price: 1,
+      icon: "T",
+      description: "Updated by the catalog integration test",
+    }),
+  });
+  assert.equal(updateResponse.status, 200);
+  assert.equal((await updateResponse.json()).name, "Updated by admin");
+
   const response = await fetch(`${stack.catalogUrl}/api/items/${createdItemId}`, {
     method: "DELETE",
     headers: { "X-User-Id": "integration-admin", "X-User-Role": "admin" },
   });
   assert.equal(response.status, 204);
+  createdItemId = undefined;
+});
+
+test("admin can create an item that sellers cannot modify or delete", async () => {
+  const body = {
+    name: "Admin-owned item",
+    category: "test",
+    label: "Test",
+    price: 1,
+    icon: "T",
+    description: "Created by the catalog integration test",
+  };
+  const createResponse = await fetch(`${stack.catalogUrl}/api/items`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-User-Id": "integration-admin", "X-User-Role": "admin" },
+    body: JSON.stringify(body),
+  });
+  assert.equal(createResponse.status, 201);
+  createdItemId = (await createResponse.json()).id;
+  const owner = await stack.pool.query("SELECT owner_id FROM items WHERE id = $1", [createdItemId]);
+  assert.equal(owner.rows[0].owner_id, "integration-admin");
+
+  const sellerUpdate = await fetch(`${stack.catalogUrl}/api/items/${createdItemId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "X-User-Id": "integration-seller", "X-User-Role": "vendeur" },
+    body: JSON.stringify(body),
+  });
+  assert.equal(sellerUpdate.status, 404);
+  const sellerDelete = await fetch(`${stack.catalogUrl}/api/items/${createdItemId}`, {
+    method: "DELETE",
+    headers: { "X-User-Id": "integration-seller", "X-User-Role": "vendeur" },
+  });
+  assert.equal(sellerDelete.status, 404);
+
+  const adminDelete = await fetch(`${stack.catalogUrl}/api/items/${createdItemId}`, {
+    method: "DELETE",
+    headers: { "X-User-Id": "integration-admin", "X-User-Role": "admin" },
+  });
+  assert.equal(adminDelete.status, 204);
   createdItemId = undefined;
 });
