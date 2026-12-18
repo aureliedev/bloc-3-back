@@ -106,6 +106,13 @@ async function authenticate(request) {
   return (await getAuthenticatedClaims(request)).sub;
 }
 
+function getUserIdentity(claims, role) {
+  return {
+    userId: claims.sub,
+    role,
+  };
+}
+
 /** Requires the Keycloak realm's seller role in addition to a valid token. */
 async function authenticateSeller(request) {
   const claims = await getAuthenticatedClaims(request);
@@ -113,7 +120,20 @@ async function authenticateSeller(request) {
   if (!Array.isArray(realmRoles) || !realmRoles.includes("vendeur")) {
     throw new AuthenticationError("Seller role required", 403);
   }
-  return claims.sub;
+  return getUserIdentity(claims, "vendeur");
+}
+
+/** Allows sellers to delete their own items and admins to delete any item. */
+async function authenticateItemDeleter(request) {
+  const claims = await getAuthenticatedClaims(request);
+  const realmRoles = claims.realm_access && claims.realm_access.roles;
+  if (Array.isArray(realmRoles) && realmRoles.includes("admin")) {
+    return getUserIdentity(claims, "admin");
+  }
+  if (Array.isArray(realmRoles) && realmRoles.includes("vendeur")) {
+    return getUserIdentity(claims, "vendeur");
+  }
+  throw new AuthenticationError("Seller or admin role required", 403);
 }
 
 async function getAuthenticatedClaims(request) {
@@ -128,5 +148,6 @@ async function getAuthenticatedClaims(request) {
 module.exports = {
   authenticate,
   authenticateSeller,
+  authenticateItemDeleter,
   AuthenticationError,
 };

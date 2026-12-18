@@ -4,6 +4,7 @@ const promClient = require("prom-client");
 const { createConfiguration } = require("./config");
 const {
   authenticateSeller,
+  authenticateItemDeleter,
   AuthenticationError,
 } = require("./keycloak");
 const { createHttpMetrics, sendPrometheusMetrics } = require("../../../shared/http-metrics");
@@ -38,6 +39,9 @@ function prepareProxyRequest(request, response, next) {
   }
   if (request.userId) {
     headers["x-user-id"] = request.userId;
+  }
+  if (request.itemRole) {
+    headers["x-user-role"] = request.itemRole;
   }
   request.headers = headers;
   next();
@@ -120,7 +124,16 @@ async function createGatewayServer(environment = process.env) {
   });
 
   const requireSeller = async (request, response, next) => {
-    request.userId = await authenticateSeller(request);
+    const identity = await authenticateSeller(request);
+    request.userId = identity.userId;
+    request.itemRole = identity.role;
+    next();
+  };
+
+  const requireItemDeleter = async (request, response, next) => {
+    const identity = await authenticateItemDeleter(request);
+    request.userId = identity.userId;
+    request.itemRole = identity.role;
     next();
   };
 
@@ -133,7 +146,7 @@ async function createGatewayServer(environment = process.env) {
 
   app.delete(
     /^\/api\/items\/\d+$/,
-    requireSeller,
+    requireItemDeleter,
     prepareProxyRequest,
     catalogProxy,
   );

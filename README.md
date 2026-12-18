@@ -69,6 +69,32 @@ docker compose --env-file .env down --volumes
 
 `docker compose down --volumes` supprime egalement toutes les donnees applicatives, Kafka, Prometheus, Grafana, Loki et les bases PostgreSQL. Utiliser cette commande uniquement pour repartir d'une installation vierge.
 
+Le schema du catalogue est initialise seulement a la creation du volume PostgreSQL. Pour appliquer ce nouveau schema a une installation locale existante, recreez uniquement le volume du catalogue ; **tous ses items seront supprimes** :
+
+```bash
+docker compose --env-file .env stop catalog catalog-db
+docker compose --env-file .env rm -f catalog-db
+docker volume rm bloc-3-back_catalog_db
+docker compose --env-file .env up --build -d catalog
+```
+
+Cette reinitialisation n'est pas adaptee aux donnees a conserver : une base existante doit etre migree avant de mettre a jour le service, en associant chaque ancien proprietaire a son identifiant Keycloak (`sub`).
+
+L'identifiant `09b28549-3f11-4051-a778-d12d01503057` a ete choisi explicitement pour le compte de demonstration `vendeur` afin de lui attribuer les items de depart lors d'un nouvel import du realm. L'item `Unassigned demo item` n'a pas de proprietaire et permet de tester les restrictions de suppression. Si le realm existe deja, son compte `vendeur` peut avoir un autre identifiant : relevez-le dans la console Keycloak et remplacez l'identifiant des items de depart dans la base avant utilisation.
+
+```sql
+UPDATE items SET owner_id = '<identifiant Keycloak du vendeur>'
+WHERE owner_id = '09b28549-3f11-4051-a778-d12d01503057';
+```
+
+Sur une base existante disposant deja de la colonne `owner_id`, pour reutiliser l'ancien `Admin demo item` sans recreer le volume, relever son ID avec **List items**, puis executer les commandes suivantes en remplacant `<id>` par cet ID :
+
+```sql
+ALTER TABLE items ALTER COLUMN owner_id DROP NOT NULL;
+UPDATE items SET owner_id = NULL, name = 'Unassigned demo item',
+  description = 'Item de demonstration sans proprietaire.' WHERE id = <id>;
+```
+
 Pour lancer un processus Node individuellement hors Docker, utiliser `npm run start:gateway`, `npm run start:catalog` ou `npm run start:price-event-worker` et renseigner les variables de connexion correspondantes.
 
 ## Keycloak (authentification)
@@ -79,7 +105,7 @@ Keycloak gere la connexion et l'inscription ; le backend ne stocke pas de compte
 - Realm `collector-shop`, client `collector-front`, audience API `collector-api`, roles `acheteur` (par defaut) et `vendeur`
 - Comptes de demonstration `user`, `admin` et `vendeur`, configures avec leurs variables de mot de passe respectives dans `.env` (valeurs de demonstration dans `.env.example`).
 - Comptes : console > realm `collector-shop` > Users
-- Le role `vendeur` permet de creer, supprimer et modifier les items, y compris leur prix. Le compte `vendeur` de demonstration possede ce role. Dans Swagger, appelez `POST /api/items`, `DELETE /api/items/{id}` ou `PUT /api/items/{id}` avec un JSON contenant `name`, `category`, `label`, `price`, `icon` et `description`. Le worker Kafka affiche une demande de notification lorsque le prix change ; une hausse d'au moins 25 % (ou le passage de zero a un prix positif) genere aussi un evenement de revue antifraude dans ses logs.
+- Le role `vendeur` permet de creer des items et de modifier ou supprimer uniquement ceux qu'il a crees. Le role `admin` permet de supprimer n'importe quel item. Les items de depart sont attribues au compte de demonstration `vendeur`, sauf `Unassigned demo item`, qui n'a pas de proprietaire. Dans Swagger, appelez `POST /api/items`, `DELETE /api/items/{id}` ou `PUT /api/items/{id}` avec un JSON contenant `name`, `category`, `label`, `price`, `icon` et `description`. Le worker Kafka affiche une demande de notification lorsque le prix change ; une hausse d'au moins 25 % (ou le passage de zero a un prix positif) genere aussi un evenement de revue antifraude dans ses logs.
 
 Le realm est importe depuis `keycloak/collector-shop-realm.json` au premier demarrage seulement. Les comptes de demonstration disposent d'un prenom et d'un nom dans les nouveaux imports. Pour un realm deja existant, renseignez ces champs dans la console Keycloak pour chaque compte si necessaire : modifier le fichier ne met pas a jour les comptes existants.
 L'import ne met pas non plus a jour un realm existant : ajoutez-y les roles `acheteur` et `vendeur`, affectez `vendeur` au compte de test, et creez ce compte si besoin.
@@ -102,8 +128,8 @@ Cette configuration (`start-dev`, HTTP, mots de passe de demonstration) est rese
 | GET | `/api/items` | Liste publique des items |
 | GET | `/api/items/:id` | Detail public d'un item |
 | POST | `/api/items` | Cree un item (role `vendeur` requis) |
-| DELETE | `/api/items/:id` | Supprime un item (role `vendeur` requis) |
-| PUT | `/api/items/:id` | Remplace les details modifiables d'un item via JSON (role `vendeur` requis) |
+| DELETE | `/api/items/:id` | Le vendeur supprime ses items ; le role `admin` peut supprimer tous les items |
+| PUT | `/api/items/:id` | Remplace les details d'un item appartenant au vendeur |
 
 ## Metriques Prometheus
 
@@ -209,7 +235,7 @@ Dans Prometheus, l'interface **Status > Targets** permet de verifier que les tro
 - Interface Swagger UI : http://localhost:3000/api/docs
 - Specification OpenAPI : http://localhost:3000/api/openapi.json
 
-La creation et la suppression des items necessitent un jeton Keycloak avec le role `vendeur`; la modification des prix accepte le role `vendeur` ou `admin`. Dans Swagger UI, cliquer sur **Authorize** et fournir un jeton approprie.
+La creation necessite le role `vendeur`. Un vendeur ne peut modifier ou supprimer que ses propres items, tandis qu'un `admin` peut supprimer n'importe quel item. Dans Swagger UI, cliquer sur **Authorize** et fournir un jeton approprie.
 
 ## Tester avec Insomnia
 
@@ -221,14 +247,29 @@ La creation et la suppression des items necessitent un jeton Keycloak avec le ro
      "baseUrl": "http://localhost:3000",
      "buyerToken": "",
      "sellerToken": "",
-     "itemId": "1"
+     "otherSellerToken": "",
+     "adminToken": "",
+     "itemId": "",
+     "otherItemId": ""
    }
    ```
 
-   `itemId` doit correspondre a un item existant pour les requetes de lecture, modification et suppression. La requete **List items** permet de choisir un identifiant.
-3. Generer des jetons avec `npm run tokens:test`. Copier la valeur `buyer` ou `seller` affichee dans la sortie dans la variable correspondante. Coller uniquement le jeton d'acces brut, sans guillemets ni prefixe `Bearer`, puis enregistrer l'environnement. Les jetons expirent : en cas de reponse `401 Invalid access token`, en generer de nouveaux et remplacer les anciennes valeurs. Ne pas partager la sortie de cette commande. Ne pas envoyer directement l'endpoint OAuth `/auth` comme une requete HTTP : le flux PKCE est gere par le script.
-4. Dans **Catalog**, envoyer **List items** pour verifier la lecture publique. Avec le jeton vendeur, envoyer **Create item - seller** (`201`), reporter l'identifiant retourne dans `itemId`, puis envoyer **Get item** (`200`), **Update item - seller** (`200`) et **Delete item - seller** (`204`). Relire cet identifiant doit retourner `404`.
-5. Verifier aussi les requetes `no auth` et `buyer`, qui doivent retourner respectivement `401` et `403`, ainsi que **Create item - invalid body** (`400`).
+   `itemId` doit etre l'identifiant d'un item de test existant pour les requetes de lecture, modification et suppression.
+3. Generer des jetons avec `npm run tokens:test`. Copier les valeurs `buyer`, `seller` et `admin` affichees dans les variables correspondantes. Coller uniquement le jeton d'acces brut, sans guillemets ni prefixe `Bearer`, puis enregistrer l'environnement. Les jetons expirent : en cas de reponse `401 Invalid access token`, en generer de nouveaux et remplacer les anciennes valeurs. Ne pas partager la sortie de cette commande. Ne pas envoyer directement l'endpoint OAuth `/auth` comme une requete HTTP : le flux PKCE est gere par le script.
+4. Pour le test optionnel avec `otherSellerToken`, creer dans Keycloak un autre utilisateur avec le role `vendeur` et obtenir son jeton. Par exemple, sous Bash, executer les commandes suivantes ; le mot de passe n'est pas affiche a la saisie :
+
+   ```bash
+   read -r -p "Adresse de connexion Keycloak : " INSOMNIA_USERNAME
+   read -rs -p "Mot de passe : " INSOMNIA_PASSWORD; echo
+   export INSOMNIA_USERNAME INSOMNIA_PASSWORD
+   node -e 'require("./scripts/create-test-tokens").createToken(new URL("http://localhost:8180"), process.env.INSOMNIA_USERNAME, process.env.INSOMNIA_PASSWORD).then(console.log).catch((error) => { console.error(error.message); process.exitCode = 1; })'
+   unset INSOMNIA_USERNAME INSOMNIA_PASSWORD
+   ```
+
+   Copier le jeton brut dans `otherSellerToken` sans partager la sortie.
+5. Dans **Catalog**, utiliser **List items** pour trouver `Unassigned demo item`, puis copier son identifiant dans `otherItemId`. La requete **Delete another user's item - seller** doit retourner `404`. Verifier avec **List items** qu'il est toujours present. La requete de modification doit elle aussi retourner `404`.
+6. Envoyer **Create item - seller** (`201`) et reporter son identifiant dans `itemId`. Envoyer **Update item - seller** (`200`), **Delete item - buyer** (`403`) et **Delete item - no auth** (`401`), puis **Get item** (`200`). Si `otherSellerToken` est configure, verifier aussi **Delete another seller's item** (`404`). Envoyer **Delete item - seller** (`204`), puis **Get item** (`404`).
+7. Creer un autre item avec **Create item - seller**, reporter son nouvel identifiant dans `itemId`, puis envoyer **Delete seller's item - admin** (`204`) et **Get item** (`404`). Verifier egalement les autres requetes `no auth`, `buyer` et **Create item - invalid body**.
 
 Ces tests sont manuels : comparer les reponses aux resultats attendus. Les mutations modifient la base de la stack locale ; utiliser uniquement un item de test et verifier `itemId` avant de le modifier ou de le supprimer.
 
@@ -265,7 +306,7 @@ La derniere commande affiche les pourcentages de couverture et genere notamment 
 
 Demarrer la stack comme indique dans [Demarrage](#demarrage). Le script `scripts/test-api-crud.js` verifie les lectures publiques et le refus des mutations sans jeton. Avec les jetons appropries, il verifie aussi les droits de l'acheteur et les operations CRUD du vendeur. Les jetons sont facultatifs : sans `CRUD_USER_TOKEN`, les controles d'autorisation acheteur sont ignores ; sans `CRUD_SELLER_TOKEN`, le CRUD vendeur est ignore. La sortie indique les verifications ignorees avec `SKIP`.
 
-Quand Keycloak est demarre, `npm run tokens:test` obtient les jetons des comptes de demonstration `user` (acheteur) et `vendeur` via le flux authorization code avec PKCE du client `collector-front`. Le script lit leurs mots de passe dans `.env` (`KEYCLOAK_USER_PASSWORD` et `KEYCLOAK_SELLER_PASSWORD`) ou dans l'environnement ; il n'active pas le flux mot de passe. Il affiche les deux jetons : ne partagez pas sa sortie. Keycloak est contacte sur `http://localhost:8180` par defaut ; `KEYCLOAK_URL` permet de choisir une autre origine HTTPS ou une origine HTTP locale. Le script utilise le formulaire de connexion Keycloak standard et ne gere pas les etapes supplementaires comme le MFA.
+Quand Keycloak est demarre, `npm run tokens:test` obtient les jetons des comptes de demonstration `user` (acheteur), `vendeur` et `admin` via le flux authorization code avec PKCE du client `collector-front`. Le script lit leurs mots de passe dans `.env` (`KEYCLOAK_USER_PASSWORD`, `KEYCLOAK_SELLER_PASSWORD` et `KEYCLOAK_ADMIN_ACCOUNT_PASSWORD`) ou dans l'environnement ; il n'active pas le flux mot de passe. Il affiche les trois jetons : ne partagez pas sa sortie. Keycloak est contacte sur `http://localhost:8180` par defaut ; `KEYCLOAK_URL` permet de choisir une autre origine HTTPS ou une origine HTTP locale. Le script utilise le formulaire de connexion Keycloak standard et ne gere pas les etapes supplementaires comme le MFA.
 
 Sous PowerShell :
 

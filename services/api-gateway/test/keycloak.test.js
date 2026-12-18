@@ -14,6 +14,7 @@ const publicJwk = {
 };
 let authenticate;
 let authenticateSeller;
+let authenticateItemDeleter;
 let AuthenticationError;
 let issuer;
 
@@ -27,6 +28,7 @@ beforeAll(async () => {
   ({
     authenticate,
     authenticateSeller,
+    authenticateItemDeleter,
     AuthenticationError,
   } = require("../src/keycloak"));
 });
@@ -66,11 +68,11 @@ test("accepts a valid Keycloak bearer token and returns its subject", async () =
 });
 
 test("allows item changes only for users with the vendeur realm role", async () => {
-  assert.equal(
+  assert.deepEqual(
     await authenticateSeller(
       requestWithToken(createToken({ realm_access: { roles: ["vendeur"] } })),
     ),
-    "test-user",
+    { userId: "test-user", role: "vendeur" },
   );
   await assert.rejects(
     authenticateSeller(
@@ -90,6 +92,61 @@ test("allows item changes only for users with the vendeur realm role", async () 
       error.status === 403 &&
       error.message === "Seller role required",
   );
+});
+
+test("allows admins or sellers to delete items", async () => {
+  assert.deepEqual(
+    await authenticateItemDeleter(
+      requestWithToken(createToken({ realm_access: { roles: ["admin"] } })),
+    ),
+    { userId: "test-user", role: "admin" },
+  );
+  assert.deepEqual(
+    await authenticateItemDeleter(
+      requestWithToken(createToken({ realm_access: { roles: ["vendeur"] } })),
+    ),
+    { userId: "test-user", role: "vendeur" },
+  );
+  await assert.rejects(
+    authenticateItemDeleter(
+      requestWithToken(createToken({ realm_access: { roles: ["acheteur"] } })),
+    ),
+    (error) =>
+      error instanceof AuthenticationError &&
+      error.status === 403 &&
+      error.message === "Seller or admin role required",
+  );
+});
+
+test("forwards the verified subject rather than a client-supplied identity", async () => {
+  let forwarded;
+  const catalogServer = http.createServer((request, response) => {
+    forwarded = request.headers;
+    response.writeHead(204);
+    response.end();
+  });
+  await new Promise((resolve) => catalogServer.listen(0, "127.0.0.1", resolve));
+  const { createGatewayServer } = require("../src/server");
+  const gateway = await createGatewayServer({
+    CATALOG_URL: `http://127.0.0.1:${catalogServer.address().port}`,
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${gateway.server.address().port}/api/items/1`, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${createToken({ sub: "real-id", realm_access: { roles: ["vendeur"] } })}`,
+        "X-User-Id": "other-id",
+        "X-User-Role": "admin",
+      },
+    });
+    assert.equal(response.status, 204);
+    assert.equal(forwarded["x-user-id"], "real-id");
+    assert.equal(forwarded["x-user-role"], "vendeur");
+  } finally {
+    await new Promise((resolve) => gateway.server.close(resolve));
+    await new Promise((resolve) => catalogServer.close(resolve));
+  }
 });
 
 test("rejects a token with an invalid signature", async () => {

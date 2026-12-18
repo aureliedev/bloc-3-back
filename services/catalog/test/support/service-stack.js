@@ -47,6 +47,7 @@ async function startServiceStack() {
   let stopped = false;
   return {
     catalogUrl: `http://127.0.0.1:${catalogServer.address().port}`,
+    pool: catalog.pool,
     async stop() {
       if (stopped) return;
       stopped = true;

@@ -28,7 +28,7 @@
       },
       {
         "name": "vendeur",
-        "description": "Peut creer, supprimer et modifier les items du catalogue"
+        "description": "Peut creer des items et modifier ou supprimer ses propres items"
       },
       {
         "name": "admin",
@@ -79,6 +79,7 @@
       ]
     },
     {
+      "id": "09b28549-3f11-4051-a778-d12d01503057",
       "username": "vendeur",
       "email": "vendeur@collector.local",
       "firstName": "Demo",

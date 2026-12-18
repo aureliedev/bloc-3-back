@@ -144,12 +144,14 @@ async function main() {
   }
   const buyerPassword = process.env.KEYCLOAK_USER_PASSWORD;
   const sellerPassword = process.env.KEYCLOAK_SELLER_PASSWORD;
-  if (!buyerPassword || !sellerPassword) {
-    throw new Error("Set KEYCLOAK_USER_PASSWORD and KEYCLOAK_SELLER_PASSWORD in .env or the environment");
+  const adminPassword = process.env.KEYCLOAK_ADMIN_ACCOUNT_PASSWORD;
+  if (!buyerPassword || !sellerPassword || !adminPassword) {
+    throw new Error("Set KEYCLOAK_USER_PASSWORD, KEYCLOAK_SELLER_PASSWORD and KEYCLOAK_ADMIN_ACCOUNT_PASSWORD in .env or the environment");
   }
   const buyerToken = await createToken(keycloakUrl, "user@collector.local", buyerPassword);
   const sellerToken = await createToken(keycloakUrl, "vendeur@collector.local", sellerPassword);
-  console.log(JSON.stringify({ buyer: buyerToken, seller: sellerToken }, null, 2));
+  const adminToken = await createToken(keycloakUrl, "admin@collector.local", adminPassword);
+  console.log(JSON.stringify({ buyer: buyerToken, seller: sellerToken, admin: adminToken }, null, 2));
 }
 
 if (require.main === module) {

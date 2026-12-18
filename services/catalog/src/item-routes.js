@@ -34,11 +34,24 @@ function registerItemRoutes(app, { pool, priceEventProducer }) {
         return sendJson(response, 400, { error: "A valid item is required" });
       }
 
+      const ownerId = request.headers["x-user-id"];
+      if (request.headers["x-user-role"] !== "vendeur" || !ownerId) {
+        return sendJson(response, 403, { error: "Seller identity required" });
+      }
+
       const result = await pool.query(
-        `INSERT INTO items (name, category, label, price, icon, description)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO items (name, category, label, price, icon, description, owner_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING ${ITEM_COLUMNS}`,
-        [item.name, item.category, item.label, item.price, item.icon, item.description],
+        [
+          item.name,
+          item.category,
+          item.label,
+          item.price,
+          item.icon,
+          item.description,
+          ownerId,
+        ],
       );
       return sendJson(response, 201, result.rows[0]);
     },
@@ -58,13 +71,18 @@ function registerItemRoutes(app, { pool, priceEventProducer }) {
         return sendJson(response, 400, { error: "A valid item is required" });
       }
 
+      const ownerId = request.headers["x-user-id"];
+      if (request.headers["x-user-role"] !== "vendeur" || !ownerId) {
+        return sendJson(response, 403, { error: "Seller identity required" });
+      }
+
       const client = await pool.connect();
       try {
         // Lock the current item to publish a consistent price change event.
         await client.query("BEGIN");
         const currentItem = await client.query(
-          "SELECT id, price FROM items WHERE id = $1 FOR UPDATE",
-          [itemId],
+          "SELECT id, price FROM items WHERE id = $1 AND owner_id = $2 FOR UPDATE",
+          [itemId, ownerId],
         );
         if (!currentItem.rows[0]) {
           await client.query("ROLLBACK");
@@ -106,7 +124,17 @@ function registerItemRoutes(app, { pool, priceEventProducer }) {
       return sendJson(response, 404, { error: "Route not found" });
     }
 
-    const result = await pool.query("DELETE FROM items WHERE id = $1", [itemId]);
+    const role = request.headers["x-user-role"];
+    const userId = request.headers["x-user-id"];
+    if (!["admin", "vendeur"].includes(role) || !userId) {
+      return sendJson(response, 403, { error: "Seller or admin identity required" });
+    }
+
+    const result = await pool.query(
+      `DELETE FROM items
+       WHERE id = $1 AND ($2 = 'admin' OR ($2 = 'vendeur' AND owner_id = $3))`,
+      [itemId, role, userId],
+    );
     if (result.rowCount === 0) {
       return sendJson(response, 404, { error: "Item not found" });
     }

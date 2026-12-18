@@ -110,7 +110,11 @@ test("creates a valid item and returns the inserted row", async () => {
   pool.query.mockResolvedValue({ rows: [createdItem] });
   const response = await fetch(`${baseUrl}/api/items`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-User-Id": "seller-one",
+      "X-User-Role": "vendeur",
+    },
     body: JSON.stringify({
       name: " New item ",
       category: " design ",
@@ -125,8 +129,26 @@ test("creates a valid item and returns the inserted row", async () => {
   expect(await response.json()).toEqual(createdItem);
   expect(pool.query).toHaveBeenCalledWith(
     expect.stringContaining("INSERT INTO items"),
-    ["New item", "design", "Design", 12.5, "😀".repeat(8), "A collectible item"],
+    ["New item", "design", "Design", 12.5, "😀".repeat(8), "A collectible item", "seller-one"],
   );
+});
+
+test("requires a seller identity to create an item", async () => {
+  const response = await fetch(`${baseUrl}/api/items`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Item",
+      category: "design",
+      label: "Design",
+      price: 12.5,
+      icon: "T",
+      description: "An item",
+    }),
+  });
+
+  assert.equal(response.status, 403);
+  expect(pool.query).not.toHaveBeenCalled();
 });
 
 test("updates all item details and publishes an event when its price changes", async () => {
@@ -152,7 +174,7 @@ test("updates all item details and publishes an event when its price changes", a
   pool.connect.mockResolvedValue(client);
   const response = await fetch(`${baseUrl}/api/items/8`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-User-Id": "seller-one", "X-User-Role": "vendeur" },
     body: JSON.stringify({
       name: "Updated item",
       category: "pop",
@@ -182,6 +204,11 @@ test("updates all item details and publishes an event when its price changes", a
     "Updated description",
     "8",
   ]);
+  expect(client.query).toHaveBeenNthCalledWith(
+    2,
+    "SELECT id, price FROM items WHERE id = $1 AND owner_id = $2 FOR UPDATE",
+    ["8", "seller-one"],
+  );
   expect(priceEventProducer.publish).toHaveBeenCalledWith({
     eventType: "item.price-changed",
     itemId: 8,
@@ -216,7 +243,7 @@ test("updates non-price details without publishing a price event", async () => {
 
   const response = await fetch(`${baseUrl}/api/items/8`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-User-Id": "seller-one", "X-User-Role": "vendeur" },
     body: JSON.stringify({
       name: "Renamed item",
       category: "design",
@@ -240,7 +267,7 @@ test("returns not found when updating a missing item", async () => {
 
   const response = await fetch(`${baseUrl}/api/items/99`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-User-Id": "seller-one", "X-User-Role": "vendeur" },
     body: JSON.stringify({
       name: "Item",
       category: "design",
@@ -257,14 +284,71 @@ test("returns not found when updating a missing item", async () => {
   expect(client.release).toHaveBeenCalled();
 });
 
-test("deletes an existing item and reports missing items", async () => {
-  pool.query.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 0 });
+test("requires a seller identity to update an item", async () => {
+  const response = await fetch(`${baseUrl}/api/items/8`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Item",
+      category: "design",
+      label: "Design",
+      price: 1,
+      icon: "T",
+      description: "An item",
+    }),
+  });
+  assert.equal(response.status, 403);
+  expect(pool.connect).not.toHaveBeenCalled();
+});
 
-  const deletedResponse = await fetch(`${baseUrl}/api/items/8`, { method: "DELETE" });
+test("deletes only a seller's own item and allows admins to delete any item", async () => {
+  pool.query
+    .mockResolvedValueOnce({ rowCount: 1 })
+    .mockResolvedValueOnce({ rowCount: 0 })
+    .mockResolvedValueOnce({ rowCount: 1 })
+    .mockResolvedValueOnce({ rowCount: 0 });
+
+  const deletedResponse = await fetch(`${baseUrl}/api/items/8`, {
+    method: "DELETE",
+    headers: { "X-User-Id": "seller-one", "X-User-Role": "vendeur" },
+  });
   assert.equal(deletedResponse.status, 204);
   expect(await deletedResponse.text()).toBe("");
+  expect(pool.query).toHaveBeenNthCalledWith(
+    1,
+    expect.stringContaining("owner_id = $3"),
+    ["8", "vendeur", "seller-one"],
+  );
 
-  const missingResponse = await fetch(`${baseUrl}/api/items/9`, { method: "DELETE" });
+  const notOwnedResponse = await fetch(`${baseUrl}/api/items/9`, {
+    method: "DELETE",
+    headers: { "X-User-Id": "seller-two", "X-User-Role": "vendeur" },
+  });
+  assert.equal(notOwnedResponse.status, 404);
+  expect(await notOwnedResponse.json()).toEqual({ error: "Item not found" });
+
+  const adminResponse = await fetch(`${baseUrl}/api/items/9`, {
+    method: "DELETE",
+    headers: { "X-User-Id": "admin", "X-User-Role": "admin" },
+  });
+  assert.equal(adminResponse.status, 204);
+  expect(pool.query).toHaveBeenNthCalledWith(
+    3,
+    expect.stringContaining("$2 = 'admin'"),
+    ["9", "admin", "admin"],
+  );
+
+  const missingResponse = await fetch(`${baseUrl}/api/items/10`, {
+    method: "DELETE",
+    headers: { "X-User-Id": "seller-one", "X-User-Role": "vendeur" },
+  });
   assert.equal(missingResponse.status, 404);
   expect(await missingResponse.json()).toEqual({ error: "Item not found" });
+});
+
+test("requires a seller or admin identity to delete an item", async () => {
+  const response = await fetch(`${baseUrl}/api/items/8`, { method: "DELETE" });
+
+  assert.equal(response.status, 403);
+  expect(pool.query).not.toHaveBeenCalled();
 });

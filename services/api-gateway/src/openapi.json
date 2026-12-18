@@ -144,7 +144,7 @@
       "put": {
         "tags": ["Items"],
         "summary": "Update an item's details",
-        "description": "Replaces all editable item fields. If the price changes, publishes an item.price-changed event to Kafka. Requires the Keycloak vendeur realm role.",
+        "description": "Replaces all editable fields of the seller's own item. If the price changes, publishes an item.price-changed event to Kafka. Requires the Keycloak vendeur realm role.",
         "security": [
           {
             "BearerAuth": []
@@ -193,7 +193,7 @@
             "description": "The user does not have the vendeur realm role"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "description": "The item does not exist or is not owned by the seller"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -203,7 +203,7 @@
       "delete": {
         "tags": ["Items"],
         "summary": "Delete an item",
-        "description": "Requires the Keycloak vendeur realm role.",
+        "description": "Sellers can delete only their own items; users with the admin realm role can delete any item.",
         "security": [
           {
             "BearerAuth": []
@@ -229,10 +229,10 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "The user does not have the vendeur realm role"
+            "description": "The user does not have the vendeur or admin realm role"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "description": "The item does not exist or is not owned by the seller"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
